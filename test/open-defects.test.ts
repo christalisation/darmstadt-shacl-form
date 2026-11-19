@@ -142,7 +142,7 @@ describe('open defects (characterisation)', () => {
     })
 
     describe('H1/H3 legacy interpretation path', () => {
-        it.fails('reads decimal bounds without truncation in the raw-quad fallback', async () => {
+        it('reads decimal bounds without truncation in the raw-quad fallback', async () => {
             const shapes = `${PREFIXES}
                 ex:S a sh:NodeShape ; sh:property ex:P .
                 ex:P sh:path ex:v ; sh:datatype xsd:decimal ; sh:minInclusive 0.5 ; sh:maxInclusive 2.5 .`
@@ -152,7 +152,7 @@ describe('open defects (characterisation)', () => {
             expect([legacy.minInclusive, legacy.maxInclusive]).toEqual([0.5, 2.5])
         })
 
-        it.fails('matches a logical branch when any of its properties has a value', async () => {
+        it('matches a logical branch when any of its properties has a value', async () => {
             const shapes = `${PREFIXES}
                 ex:S a sh:NodeShape ;
                     sh:or ( [ sh:property [ sh:path ex:a ; sh:datatype xsd:string ] ]

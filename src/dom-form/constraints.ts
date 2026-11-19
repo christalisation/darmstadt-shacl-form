@@ -359,17 +359,11 @@ export function resolveShaclOrConstraintOnNode(subjects: Term[], value: Term, co
     // the source of branch structure; this raw query only preserves existing
     // branch matching for previously loaded data.
     for (const subject of subjects) {
-        let subjectMatches = false
         const propertySubjects = config.store.getObjects(subject, SHACL_PREDICATE_PROPERTY, null)
-        for (const propertySubject of propertySubjects) {
-            const paths = config.store.getObjects(propertySubject, `${PREFIX_SHACL}path`, null)
-            for (const path of paths) {
-                subjectMatches = config.store.countQuads(value, path, null, null) > 0
-                if (subjectMatches) {
-                    break
-                }
-            }
-        }
+        // A branch matches when the value already has data for any of its properties.
+        const subjectMatches = propertySubjects.some(propertySubject =>
+            config.store.getObjects(propertySubject, `${PREFIX_SHACL}path`, null)
+                .some(path => config.store.countQuads(value, path, null, null) > 0))
         if (subjectMatches) {
             return propertySubjects
         }
