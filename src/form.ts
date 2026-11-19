@@ -246,7 +246,7 @@ export class ShaclForm extends HTMLElement {
                                             parent.appendChild(this.createValidationErrorDisplay(result))
                                             mappedInline = true
                                             do {
-                                                if (parent instanceof RokitCollapsible) {
+                                                if (parent instanceof RokitCollapsible || parent instanceof HTMLDetailsElement) {
                                                     parent.open = true
                                             }
                                             parent = parent.parentElement
@@ -554,27 +554,28 @@ export class ShaclForm extends HTMLElement {
     }
 
     private findInvalidElementsForPaths(focusNodeId: string, paths: { id: string }[]): NodeListOf<Element> | Element[] {
+        // A property sits directly under its node, or under a property group. Its
+        // instances sit directly under the property, under a group, or under the
+        // <details> wrapper that data-collapse adds (class "collapsible").
+        const propertyContainers = ['', '.shacl-group > ', '.collapsible > ']
+        const instanceKinds = ['.property-instance', '.alternative-path-constraint']
+        const select = (nodePrefixes: string[], suffix: string, path: string) => nodePrefixes
+            .flatMap(nodePrefix => propertyContainers.flatMap(container => instanceKinds.map(kind =>
+                `:scope ${nodePrefix}> shacl-property > ${container}${kind}[data-path='${path}']${suffix}`)))
+            .join(',')
+
         for (const path of paths) {
-            const invalidElements = this.form.querySelectorAll(`
-                :scope shacl-node[data-node-id='${focusNodeId}'] > shacl-property > .property-instance[data-path='${path.id}'] > .editor,
-                :scope shacl-node[data-node-id='${focusNodeId}'] > shacl-property > .alternative-path-constraint[data-path='${path.id}'] > .editor,
-                :scope shacl-node[data-node-id='${focusNodeId}'] > shacl-property > .shacl-group > .property-instance[data-path='${path.id}'] > .editor,
-                :scope shacl-node[data-node-id='${focusNodeId}'] > shacl-property > .shacl-group > .alternative-path-constraint[data-path='${path.id}'] > .editor,
-                :scope shacl-node[data-node-id='${focusNodeId}'] > .shacl-group > shacl-property > .property-instance[data-path='${path.id}'] > .editor,
-                :scope shacl-node[data-node-id='${focusNodeId}'] > .shacl-group > shacl-property > .alternative-path-constraint[data-path='${path.id}'] > .editor,
-                :scope shacl-node[data-node-id='${focusNodeId}'] > .shacl-group > shacl-property > .shacl-group > .property-instance[data-path='${path.id}'] > .editor,
-                :scope shacl-node[data-node-id='${focusNodeId}'] > .shacl-group > shacl-property > .shacl-group > .alternative-path-constraint[data-path='${path.id}'] > .editor`)
+            // try the most specific elements first: the editors
+            const invalidElements = this.form.querySelectorAll(
+                select([`shacl-node[data-node-id='${focusNodeId}'] `, `shacl-node[data-node-id='${focusNodeId}'] > .shacl-group `], ' > .editor', path.id))
             if (invalidElements.length > 0) {
                 return invalidElements
             }
         }
 
         for (const path of paths) {
-            const invalidElements = this.form.querySelectorAll(`
-                :scope [data-node-id='${focusNodeId}'] > shacl-property > .property-instance[data-path='${path.id}'],
-                :scope [data-node-id='${focusNodeId}'] > shacl-property > .alternative-path-constraint[data-path='${path.id}'],
-                :scope [data-node-id='${focusNodeId}'] > shacl-property > .shacl-group > .property-instance[data-path='${path.id}'],
-                :scope [data-node-id='${focusNodeId}'] > shacl-property > .shacl-group > .alternative-path-constraint[data-path='${path.id}']`)
+            const invalidElements = this.form.querySelectorAll(
+                select([`[data-node-id='${focusNodeId}'] `], '', path.id))
             if (invalidElements.length > 0) {
                 return invalidElements
             }

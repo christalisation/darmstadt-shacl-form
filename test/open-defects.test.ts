@@ -96,7 +96,7 @@ describe('open defects (characterisation)', () => {
     })
 
     describe('D2 cardinality with data-collapse', () => {
-        it.fails('stops offering "add" once sh:maxCount nested values exist', async () => {
+        it('stops offering "add" once sh:maxCount nested values exist', async () => {
             const shapes = `${PREFIXES}
                 ex:PersonShape a sh:NodeShape ; sh:targetClass ex:Person ;
                     sh:property [ sh:path ex:address ; sh:node ex:AddressShape ; sh:maxCount 2 ] .
@@ -115,6 +115,29 @@ describe('open defects (characterisation)', () => {
             property.updateControls()
             await sleep(20)
             expect(property.classList.contains('may-add')).toBe(false)
+        })
+    })
+
+    describe('D3 locating validation errors inside the data-collapse wrapper', () => {
+        it('finds the instances of a collapsed node-valued property', async () => {
+            const shapes = `${PREFIXES}
+                ex:PersonShape a sh:NodeShape ; sh:targetClass ex:Person ;
+                    sh:property [ sh:path ex:address ; sh:node ex:AddressShape ; sh:maxCount 3 ] .
+                ex:AddressShape a sh:NodeShape ; sh:targetClass ex:Address ;
+                    sh:property [ sh:path ex:city ; sh:datatype xsd:string ] .`
+            const form = await render({
+                'data-shapes': shapes,
+                'data-shape-subject': `${EX}PersonShape`,
+                'data-values-namespace': `${EX}data/`,
+                'data-collapse': 'open',
+            })
+            const property = form.shadowRoot!.querySelector('shacl-property') as HTMLElement & { addPropertyInstance: () => void }
+            property.addPropertyInstance()
+            property.addPropertyInstance()
+            expect(property.querySelector(':scope > details.collapsible')).not.toBeNull()
+            const root = form.shadowRoot!.querySelector('shacl-node') as HTMLElement
+            const found = (form as any).findInvalidElementsForPaths(root.dataset.nodeId, [{ id: `${EX}address` }])
+            expect(found.length).toBe(2)
         })
     })
 

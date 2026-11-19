@@ -184,11 +184,16 @@ export class ShaclProperty extends HTMLElement {
         return instance!
     }
 
+    /** Instances live directly in the element, or in the <details> wrapper when data-collapse is set. */
+    private countInstances(): number {
+        return this.container.querySelectorAll(":scope > .property-instance, :scope > .shacl-or-constraint, :scope > .alternative-path-constraint, :scope > shacl-node").length
+    }
+
     updateControls() {
-        let instanceCount = this.querySelectorAll(":scope > .property-instance, :scope > .shacl-or-constraint, :scope > .alternative-path-constraint, :scope > shacl-node").length
+        let instanceCount = this.countInstances()
         if (instanceCount === 0 && !this.template.extendedShapes.length && !this.canUseAlternativePathAddMenu()) {
             this.addPropertyInstance()
-            instanceCount = this.querySelectorAll(":scope > .property-instance, :scope > .shacl-or-constraint, :scope > .alternative-path-constraint, :scope > shacl-node").length
+            instanceCount = this.countInstances()
         }
         let mayRemove: boolean
         if (this.template.minCount !== undefined) {
