@@ -1,5 +1,6 @@
 import { BlankNode, DataFactory, NamedNode, Store } from 'n3'
 import type { ResourceDraft } from '../rdf'
+import type { Quad } from 'n3'
 import { Term } from '@rdfjs/types'
 import { PREFIX_SHACL, RDF_PREDICATE_TYPE, OWL_PREDICATE_IMPORTS, SHACL_PREDICATE_PROPERTY } from '../shacl/namespace'
 import { ShaclProperty } from './property'
@@ -24,6 +25,8 @@ export class ShaclNode extends HTMLElement {
     targetClass: NamedNode | undefined
     targetClasses: NamedNode[] = []
     owlImports: NamedNode[] = []
+    /** Loaded triples of this node that the form did not reproduce when it was built. */
+    private unrepresented: Quad[] = []
     config: Config
     linked: boolean
     nodeRegistry: NodeRegistry
@@ -128,6 +131,9 @@ export class ShaclNode extends HTMLElement {
             }
         }
         this.nodeRegistry.registerNode(this)
+        if (valueSubject && !this.linked && this.config.editMode && this.dataset.nodeId) {
+            this.captureUnrepresentedValues()
+        }
     }
 
     toRDF(graph: Store, subject?: NamedNode | BlankNode, serializedNodes = new Set<string>()): (NamedNode | BlankNode) {
@@ -178,6 +184,7 @@ export class ShaclNode extends HTMLElement {
             if (existing) {
                 // several sub-forms (one per value shape) describe one value node
                 existing.managedPredicates.push(...node.managedPredicates())
+                existing.quads.push(...node.retainedQuads())
                 continue
             }
             drafts.set(node.nodeId.id, {
@@ -185,7 +192,7 @@ export class ShaclNode extends HTMLElement {
                 shape: node.shaclSubject,
                 owner: node === this ? undefined : node.parent?.nodeId,
                 managedPredicates: node.managedPredicates(),
-                quads: scratch.getQuads(node.nodeId, null, null, null),
+                quads: [...scratch.getQuads(node.nodeId, null, null, null), ...node.retainedQuads()],
             })
         }
         return [...drafts.values()]
@@ -219,6 +226,30 @@ export class ShaclNode extends HTMLElement {
             predicates.set(reference.value, reference)
         }
         return [...predicates.values()]
+    }
+
+    /**
+     * Right after the form was built from existing data, serialises the node and
+     * remembers the loaded triples it did not reproduce: values no property could
+     * show (a literal where the shape wants a node, an unresolved logical branch,
+     * an alternative path without a branch shape). The form cannot edit them, but
+     * saving the node must not treat them as removed.
+     */
+    private captureUnrepresentedValues(): void {
+        const managed = new Set(this.managedPredicates().map(termKey))
+        const reproduced = new Store()
+        this.toRDF(reproduced, undefined, new Set())
+        const reproducedKeys = new Set(reproduced.getQuads(this.nodeId, null, null, null).map(quad => `${quad.predicate.value} ${termKey(quad.object)}`))
+        this.unrepresented = this.config.authoring.store.getQuads(this.nodeId, null, null, null)
+            .filter(quad => managed.has(termKey(quad.predicate)) && !quad.predicate.equals(RDF_PREDICATE_TYPE))
+            .filter(quad => !reproducedKeys.has(`${quad.predicate.value} ${termKey(quad.object)}`))
+        if (this.unrepresented.length) {
+            console.warn(`kept ${this.unrepresented.length} loaded value(s) of ${this.nodeId.value} that the form cannot show:`, this.unrepresented.map(quad => `${quad.predicate.value} ${quad.object.value}`))
+        }
+    }
+
+    private retainedQuads(): Quad[] {
+        return this.unrepresented
     }
 
     hasSerializableValue(): boolean {

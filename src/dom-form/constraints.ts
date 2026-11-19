@@ -309,7 +309,8 @@ function createValidationOnlyLogicalConstraint(): HTMLElement {
     return wrapper
 }
 
-export function resolveShaclOrConstraintOnProperty(subjects: Term[], value: Term, config: Config): Quad[] {
+/** Finds the branch of a property-level sh:or / sh:xone that an existing value belongs to. */
+export function matchLogicalOption(subjects: Term[], value: Term, config: Config): Term | undefined {
     // TODO: temporary legacy DOM-form resolver. This inspects branch SHACL
     // quads to decide which already-existing value should be displayed.
     // It should move to RDF binding / Form Data once authored graph state is
@@ -320,7 +321,7 @@ export function resolveShaclOrConstraintOnProperty(subjects: Term[], value: Term
             const options = config.store.getQuads(subject, null, null, null)
             for (const quad of options) {
                 if (quad.predicate.value === `${PREFIX_SHACL}datatype` && quad.object.equals(valueType)) {
-                    return options
+                    return subject
                 }
             }
         }
@@ -333,25 +334,49 @@ export function resolveShaclOrConstraintOnProperty(subjects: Term[], value: Term
                     if (quad.predicate.value === `${PREFIX_SHACL}node`) {
                         for (const type of types) {
                             if (config.store.getQuads(quad.object, SHACL_PREDICATE_TARGET_CLASS, type, null).length > 0) {
-                                return options
+                                return subject
                             }
                         }
                     }
                     if (quad.predicate.equals(SHACL_PREDICATE_CLASS)) {
                         for (const type of types) {
                             if (quad.object.equals(type)) {
-                                return options
+                                return subject
                             }
                         }
                     }
+                } else if (quad.predicate.value === `${PREFIX_SHACL}node` && nodeShapeHasDataFor(quad.object, value, config)) {
+                    // untyped node: take the branch whose node shape describes data the node already has
+                    return subject
                 } else if (quad.predicate.equals(SHACL_PREDICATE_NODE_KIND) && quad.object.equals(SHACL_OBJECT_IRI)) {
-                    return options
+                    return subject
                 }
             }
         }
     }
+    return undefined
+}
+
+export function resolveShaclOrConstraintOnProperty(subjects: Term[], value: Term, config: Config): Quad[] {
+    const matched = matchLogicalOption(subjects, value, config)
+    if (matched) {
+        return config.store.getQuads(matched, null, null, null)
+    }
     console.error('couldn\'t resolve sh:or/sh:xone on property for value', value)
     return []
+}
+
+/** The value template of one branch, as the branch selector would build it; undefined when the branch has no authoring content. */
+export function templateForLogicalOption(option: Term, parentTemplate: ShaclPropertyTemplate, config: Config): ShaclPropertyTemplate | undefined {
+    const logicalOption = createPropertyLogicalOption(option, 0, parentTemplate, config)
+    return logicalOption?.kind === 'template' ? logicalOption.template : undefined
+}
+
+/** True when the value already has data for a property that the node shape describes. */
+function nodeShapeHasDataFor(nodeShape: Term, value: Term, config: Config): boolean {
+    return (config.formShapes.getNodeShape(nodeShape)?.properties || []).some(property =>
+        [property.writablePath, ...(property.pathAlternatives || [])]
+            .some(path => path && config.lookup.countQuads(value, path, null, null) > 0))
 }
 
 export function resolveShaclOrConstraintOnNode(subjects: Term[], value: Term, config: Config): Term[] {

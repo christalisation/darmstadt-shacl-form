@@ -79,6 +79,21 @@ describe('RDFAuthoring engine behind the form', () => {
         expect(form.toRDF().getQuads(null, namedNode(`${EX}city`), null, null)).toEqual([])
     })
 
+    it('binds a loaded nested node that carries no rdf:type', async () => {
+        const values = `${PREFIXES} ex:p1 a ex:Person ; ex:name "Alice" ; ex:address [ ex:city "Liege" ] .`
+        const form = await renderForm({ 'data-shapes': SHAPES, 'data-values': values, 'data-values-subject': `${EX}p1` }) as AnyForm
+
+        expect(objectsOf(form, `${EX}p1`, `${EX}address`).length).toBe(1)
+        expect(form.toRDF().getQuads(null, namedNode(`${EX}city`), null, null).map(q => q.object.value)).toEqual(['Liege'])
+    })
+
+    it('does not bind a nested node typed with another class', async () => {
+        const values = `${PREFIXES} ex:p1 a ex:Person ; ex:name "Alice" ; ex:address [ a ex:Other ; ex:city "Liege" ] .`
+        const form = await renderForm({ 'data-shapes': SHAPES, 'data-values': values, 'data-values-subject': `${EX}p1` }) as AnyForm
+
+        expect(form.shadowRoot!.querySelectorAll('shacl-property')[1].querySelector('shacl-node')).toBeNull()
+    })
+
     it('validates what it exports: a loaded resource that breaks a shape makes the report fail', async () => {
         const values = `${PREFIXES} ex:bad a ex:Person .`
         const form = await renderForm({ 'data-shapes': SHAPES, 'data-values': values, 'data-shape-subject': `${EX}PersonShape`, 'data-values-namespace': `${EX}data/` }) as AnyForm

@@ -1,7 +1,7 @@
 import { BlankNode, DataFactory, Literal, NamedNode, Quad, Store } from 'n3'
 import { Term } from '@rdfjs/types'
 import { ShaclNode } from './node'
-import { createAlternativePathConstraint, createShaclOrConstraint, resolveShaclOrConstraintOnProperty } from './constraints'
+import { createAlternativePathConstraint, createShaclOrConstraint, matchLogicalOption, templateForLogicalOption } from './constraints'
 import { findInstancesOf, focusFirstInputElement } from '../util'
 import { Config } from '../config'
 import { ShaclPropertyTemplate } from './property-template'
@@ -132,12 +132,9 @@ export class ShaclProperty extends HTMLElement {
             if (isRdfNode(value) && referenceRequested) {
                 instance = createPropertyInstance(this.template, value, true, true)
                 resolved = true
-            } else if (value) {
-                const resolvedOptions = resolveShaclOrConstraintOnProperty(options, value, this.template.config)
-                if (resolvedOptions.length) {
-                    instance = createPropertyInstance(this.template.clone().merge(resolvedOptions), value, true)
-                    resolved = true
-                }
+            } else if (value && matchLogicalOption(options, value, this.template.config)) {
+                instance = createPropertyInstance(this.template, value, true)
+                resolved = true
             } 
             if (!resolved) {
                 instance = createShaclOrConstraint(options, this, this.template.config)
@@ -165,8 +162,8 @@ export class ShaclProperty extends HTMLElement {
             let linked = false
             if (value && !(value instanceof Literal)) {
                 const clazz = this.getRdfClassToLinkOrCreate(effectiveTemplate)
-                if (clazz && this.template.config.authoring.store.countQuads(value, RDF_PREDICATE_TYPE, clazz, null) === 0) {
-                    // value is not in data graph, so must be a link in the shapes graph
+                if (clazz && this.template.config.authoring.store.countQuads(value, null, null, null) === 0) {
+                    // nothing in the authored data describes the value, so it must be a link to the shapes or reference data
                     linked = true
                 }
             }
@@ -301,7 +298,10 @@ export class ShaclProperty extends HTMLElement {
                 }
             }
         }
-        return false
+        // A node with no type at all is not contradicted by the shape (hand-written data
+        // often omits types on nested nodes), so it is taken as a value of this property.
+        // A node typed with some other class still belongs to another property.
+        return isRdfNode(value) && this.template.config.lookup.countQuads(value, RDF_PREDICATE_TYPE, null, null) === 0
     }
 
     createAddButton() {
@@ -701,6 +701,12 @@ export function createPropertyInstance(template: ShaclPropertyTemplate, value?: 
 
     if (template.shaclOr?.length || template.shaclXone?.length) {
         const options = template.shaclOr?.length ? template.shaclOr : template.shaclXone as Term[]
+        // an existing value already belongs to one branch: show that branch, not an empty selector
+        const matched = value ? matchLogicalOption(options, value, template.config) : undefined
+        const branchTemplate = matched ? templateForLogicalOption(matched, template, template.config) : undefined
+        if (branchTemplate) {
+            return createPropertyInstance(branchTemplate, value, true, linked)
+        }
         instance = createShaclOrConstraint(options, { template }, template.config)
     } else if (template.extendedShapes.length) {
         // This is a nested node property:
