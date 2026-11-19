@@ -1,4 +1,5 @@
 import { BlankNode, DataFactory, NamedNode, Store } from 'n3'
+import type { ResourceDraft } from '../rdf'
 import { Term } from '@rdfjs/types'
 import { PREFIX_SHACL, RDF_PREDICATE_TYPE, OWL_PREDICATE_IMPORTS, SHACL_PREDICATE_PROPERTY } from '../shacl/namespace'
 import { ShaclProperty } from './property'
@@ -159,6 +160,65 @@ export class ShaclNode extends HTMLElement {
             graph.addQuad(subject, DataFactory.namedNode(this.config.attributes.generateNodeShapeReference), this.shaclSubject, this.config.valuesGraphId)
         }
         return subject
+    }
+
+    /**
+     * Describes this node, and the nested nodes it owns, as resources for the
+     * RDFAuthoring engine: identifier, shape, owner, the predicates the form
+     * manages for the node, and its authored triples.
+     */
+    toDrafts(): ResourceDraft[] {
+        const scratch = new Store()
+        this.toRDF(scratch)
+        const nodes = [this, ...this.querySelectorAll<ShaclNode>('shacl-node')]
+            .filter(node => node === this || (!node.linked && node.hasSerializableValue()))
+        const drafts = new Map<string, ResourceDraft>()
+        for (const node of nodes) {
+            const existing = drafts.get(node.nodeId.id)
+            if (existing) {
+                // several sub-forms (one per value shape) describe one value node
+                existing.managedPredicates.push(...node.managedPredicates())
+                continue
+            }
+            drafts.set(node.nodeId.id, {
+                id: node.nodeId,
+                shape: node.shaclSubject,
+                owner: node === this ? undefined : node.parent?.nodeId,
+                managedPredicates: node.managedPredicates(),
+                quads: scratch.getQuads(node.nodeId, null, null, null),
+            })
+        }
+        return [...drafts.values()]
+    }
+
+    /** Predicates this node's form writes: those of its shape (also inside logical branches), rdf:type, and the shape reference of a root. */
+    private managedPredicates(): Term[] {
+        const predicates = new Map<string, Term>([[RDF_PREDICATE_TYPE.value, RDF_PREDICATE_TYPE]])
+        const addPaths = (property: FormPropertyShape) => {
+            for (const path of [property.writablePath, ...(property.pathAlternatives || [])]) {
+                if (path) {
+                    predicates.set(path.value, path)
+                }
+            }
+        }
+        const addShape = (shape: Term) => {
+            for (const property of this.config.formShapes.getNodeShape(shape)?.properties || []) {
+                addPaths(property)
+            }
+            const asProperty = this.config.formShapes.getPropertyShape(shape)
+            if (asProperty?.path) {
+                addPaths(asProperty)
+            }
+        }
+        addShape(this.shaclSubject)
+        for (const alternative of this.config.formShapes.getNodeShape(this.shaclSubject)?.logicalAlternatives || []) {
+            alternative.shapes.forEach(addShape)
+        }
+        if (this.config.attributes.generateNodeShapeReference && !this.parent) {
+            const reference = DataFactory.namedNode(this.config.attributes.generateNodeShapeReference)
+            predicates.set(reference.value, reference)
+        }
+        return [...predicates.values()]
     }
 
     hasSerializableValue(): boolean {

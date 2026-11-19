@@ -202,6 +202,34 @@ describe('RDFAuthoring reading', () => {
         expect(engine.list({ class: iri('Person') }).map(r => r.id.value)).toEqual([`${EX}p1`])
     })
 
+    it('previews a save on a copy without touching the original', () => {
+        const engine = new RDFAuthoring()
+        const person = iri('p1')
+        engine.loadExisting([quad(person, iri('name'), literal('Old')), quad(person, iri('extra'), literal('kept'))])
+
+        const preview = engine.clone()
+        preview.save(person, [draft(person, PERSON, ['name'], [quad(person, iri('name'), literal('New'))])])
+
+        expect(triples(preview)).toEqual(['p1 extra "kept"', 'p1 name "New"'])
+        expect(triples(engine)).toEqual(['p1 extra "kept"', 'p1 name "Old"'])
+    })
+
+    it('tells whether a resource is the root or owned by it', () => {
+        const engine = new RDFAuthoring()
+        const person = iri('p1')
+        const address = iri('a1')
+        const other = iri('p2')
+        engine.save(person, [
+            draft(person, PERSON, ['address'], [quad(person, iri('address'), address)]),
+            draft(address, ADDRESS, ['city'], [quad(address, iri('city'), literal('x'))], person),
+        ])
+        engine.save(other, [draft(other, PERSON, ['name'], [quad(other, iri('name'), literal('B'))])])
+        expect(engine.isWithin(person, person)).toBe(true)
+        expect(engine.isWithin(address, person)).toBe(true)
+        expect(engine.isWithin(other, person)).toBe(false)
+        expect(engine.isWithin(person, address)).toBe(false)
+    })
+
     it('builds a validation dataset without the resource being edited and what it owns', () => {
         const engine = new RDFAuthoring()
         const person = iri('p1')

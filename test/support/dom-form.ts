@@ -6,7 +6,7 @@ export type TestForm = HTMLElement & {
     toRDF: () => Store,
     serialize: (format?: string) => string,
     validate: (ignoreEmptyValues?: boolean) => Promise<{ conforms: boolean }>,
-    nodeRegistry: { committedRootNodes: unknown[] },
+    config: { authoring: { list: (filter: { root: boolean }) => unknown[] } },
 }
 
 let originalAttachInternals: typeof HTMLElement.prototype.attachInternals | undefined
@@ -100,10 +100,10 @@ export async function setEditorValue(scope: ParentNode, path: string, value: str
 
 /** Clicks "Add <root>" so the active root becomes a committed, reusable resource. */
 export async function commitActiveRoot(form: TestForm): Promise<void> {
-    const before = form.nodeRegistry.committedRootNodes.length
+    const before = form.config.authoring.list({ root: true }).length
     form.shadowRoot!.querySelector<HTMLElement>('.commit-root-button')!.click()
     await sleep(400)
-    if (form.nodeRegistry.committedRootNodes.length !== before + 1) {
+    if (form.config.authoring.list({ root: true }).length !== before + 1) {
         throw new Error('Root node was not committed')
     }
 }

@@ -1,18 +1,22 @@
 import { ShaclNode } from './node'
 import { Config } from '../config'
-import { BlankNode, DataFactory, NamedNode, Store } from 'n3'
+import { BlankNode, DataFactory, NamedNode } from 'n3'
 import { PREFIX_SHACL } from '../shacl/namespace'
 import type { NodeShapeTerm } from '../shacl'
+import type { ResourceId, ResourceRecord } from '../rdf'
 
 /**
- * Registry of rendered/authored SHACL nodes in the DOM-backed form layer.
+ * Registry of the nodes of the drafts being edited in the DOM-backed form layer.
  *
- * This tracks authored/root/nested nodes for reuse, identity allocation and
- * serialization. It is not yet a general RDF graph-state model.
+ * Resources that were saved live in the RDFAuthoring engine (config.authoring);
+ * this registry only knows the nodes of the unsaved drafts, for identity
+ * allocation, references inside a draft and the hand-over to the engine.
  **/
 export class NodeRegistry {
+    /** One draft per root shape. */
     public rootNodes: ShaclNode[] = []
-    public committedRootNodes: ShaclNode[] = []
+    /** Resource opened for editing: its stored triples are hidden while its draft stands in for them. */
+    public editing: ResourceId | undefined
     private allNodesById: Map<string, ShaclNode> = new Map() // the key string will be node.nodeId.id
     public readonly config: Config
 
@@ -23,7 +27,7 @@ export class NodeRegistry {
     public build() {
         // remove all previously registered nodes and root nodes
         this.rootNodes = [];
-        this.committedRootNodes = [];
+        this.editing = undefined;
         this.allNodesById.clear();
         const rootSubjects = this.config.rootSelection.findRootNodeShapes({
             shapeSubject: this.config.attributes.shapeSubject,
@@ -34,6 +38,12 @@ export class NodeRegistry {
         for (const subject of rootSubjects) {
             this.rootNodes.push(this.createRootNode(subject, valueSubject));
         }
+        if (valueSubject) {
+            this.editing = valueSubject
+            for (const root of this.rootNodes) {
+                this.bindDraft(root)
+            }
+        }
     }
 
     public createRootNode(subject: NodeShapeTerm, valueSubject?: NamedNode | BlankNode): ShaclNode {
@@ -41,13 +51,29 @@ export class NodeRegistry {
         return new ShaclNode(subject, this, valueSubject, undefined, undefined, label || subject.value);
     }
 
-    public commitRootNode(node: ShaclNode): void {
-        if (!this.committedRootNodes.includes(node)) {
-            this.committedRootNodes.push(node);
+    /** Records an opened resource and its nested nodes in the engine, so that the draft can stand in for them. */
+    private bindDraft(root: ShaclNode): void {
+        const engine = this.config.authoring
+        engine.bind(root.nodeId, root.shaclSubject, { root: true })
+        for (const node of root.querySelectorAll<ShaclNode>('shacl-node')) {
+            if (!node.linked) {
+                engine.bind(node.nodeId, node.shaclSubject, { root: false, owner: node.parent?.nodeId })
+            }
         }
     }
 
+    /** Writes a draft root, with the nested resources it owns, into the engine. */
+    public saveRoot(node: ShaclNode): void {
+        const engine = this.config.authoring
+        if (this.editing && !this.editing.equals(node.nodeId)) {
+            engine.rename(this.editing, node.nodeId)
+        }
+        engine.save(node.nodeId, node.toDrafts())
+    }
+
+    /** Throws the nodes of a draft away and builds a fresh draft of the same shape. */
     public replaceRootNode(node: ShaclNode): ShaclNode {
+        this.discardDraft(node)
         const replacement = this.createRootNode(node.shaclSubject);
         const index = this.rootNodes.indexOf(node);
         if (index >= 0) {
@@ -56,12 +82,17 @@ export class NodeRegistry {
         return replacement;
     }
 
-    public getSerializableRootNodes(activeRootNode?: ShaclNode, includeEmptyActiveRootNode = false): ShaclNode[] {
-        const nodes = [...this.committedRootNodes];
-        if (activeRootNode && (includeEmptyActiveRootNode || activeRootNode.hasSerializableValue()) && !nodes.includes(activeRootNode)) {
-            nodes.push(activeRootNode);
+    private discardDraft(root: ShaclNode): void {
+        for (const node of [root, ...root.querySelectorAll<ShaclNode>('shacl-node')]) {
+            this.unregisterNode(node)
         }
-        return nodes;
+    }
+
+    /** Drafts that hold something to export: the active one if it has a value (or when asked to include it empty). */
+    public getSerializableRootNodes(activeRootNode?: ShaclNode, includeEmptyActiveRootNode = false): ShaclNode[] {
+        // The resource being edited always stands in for its stored version, even when the user emptied it.
+        const isEdited = Boolean(activeRootNode && this.editing?.equals(activeRootNode.nodeId))
+        return activeRootNode && (includeEmptyActiveRootNode || isEdited || activeRootNode.hasSerializableValue()) ? [activeRootNode] : [];
     }
 
     /**
@@ -74,16 +105,25 @@ export class NodeRegistry {
         }
     }
 
-    public createNodeId(shapeSubject: NodeShapeTerm, nodeKind?: NamedNode): NamedNode | BlankNode {
-        if (
-            nodeKind?.value === `${PREFIX_SHACL}IRI` ||
-            (nodeKind?.value === `${PREFIX_SHACL}BlankNodeOrIRI` && this.config.attributes.valuesNamespace) ||
-            (nodeKind === undefined && this.config.attributes.valuesNamespace)
-        ) {
-            return DataFactory.namedNode(this.uniqueResourceIri(shapeSubject))
+    /** Forgets a node of a draft, e.g. when the user removes it or the draft is thrown away. */
+    public unregisterNode(node: ShaclNode) {
+        if (this.allNodesById.get(node.nodeId.id) === node) {
+            this.allNodesById.delete(node.nodeId.id)
         }
+        this.config.renderedNodes.delete(this.renderedNodeKey(node.shaclSubject, node.nodeId))
+    }
 
-        return DataFactory.blankNode(this.uniqueBlankNodeId(shapeSubject))
+    public createNodeId(shapeSubject: NodeShapeTerm, nodeKind?: NamedNode): NamedNode | BlankNode {
+        const iri = nodeKind?.value === `${PREFIX_SHACL}IRI` ||
+            (nodeKind?.value === `${PREFIX_SHACL}BlankNodeOrIRI` && Boolean(this.config.attributes.valuesNamespace)) ||
+            (nodeKind === undefined && Boolean(this.config.attributes.valuesNamespace))
+        const label = this.config.formShapes.getNodeShape(shapeSubject)?.label || shapeSubject.value
+        return this.config.authoring.allocateId(label, {
+            iri,
+            namespace: this.config.attributes.valuesNamespace || undefined,
+            // ids of the draft, and anything shapes or reference data already describe
+            isTaken: id => this.allNodesById.has(id.id) || this.config.lookup.countQuads(id, null, null, null) > 0,
+        })
     }
 
     public canUseNodeId(node: ShaclNode, nodeId: NamedNode | BlankNode): boolean {
@@ -108,80 +148,24 @@ export class NodeRegistry {
         return true
     }
 
+    /** A node of a draft, by identifier. Saved resources are in config.authoring. */
     public findNodeById(nodeId: NamedNode | BlankNode | string): ShaclNode | undefined {
         const id = typeof nodeId === 'string' ? nodeId : nodeId.id
         return this.allNodesById.get(id)
     }
 
-    public findNodesByClass(clazz: NamedNode): ShaclNode[] {
-        return this.findReusableNodes(node => node.targetClass?.equals(clazz) || false)
+    /** Saved resources whose graph type is the given class. */
+    public findNodesByClass(clazz: NamedNode): ResourceRecord[] {
+        return this.config.authoring.list({ class: clazz })
     }
 
-    public findNodesByShape(shape: NodeShapeTerm): ShaclNode[] {
-        return this.findReusableNodes(node => node.shaclSubject.equals(shape))
-    }
-
-    private findReusableNodes(predicate: (node: ShaclNode) => boolean): ShaclNode[] {
-        return Array.from(this.allNodesById.values()).filter(node => {
-            return !node.linked && this.belongsToCommittedRoot(node) && node.hasSerializableValue() && predicate(node)
-        })
-    }
-
-    private belongsToCommittedRoot(node: ShaclNode): boolean {
-        let current: ShaclNode = node
-        while (current.parent) {
-            current = current.parent
-        }
-        return this.committedRootNodes.includes(current)
-    }
-
-    private uniqueResourceIri(shapeSubject: NodeShapeTerm): string {
-        const namespace = this.config.attributes.valuesNamespace || 'urn:shacl-form:'
-        return this.uniqueIdentifier(shapeSubject, candidate => {
-            const iri = namespace + candidate
-            const node = DataFactory.namedNode(iri)
-            return !this.allNodesById.has(node.id) && !this.config.lookup.countQuads(node, null, null, null)
-        }, namespace)
-    }
-
-    private uniqueBlankNodeId(shapeSubject: NodeShapeTerm): string {
-        return this.uniqueIdentifier(shapeSubject, candidate => {
-            const blankNode = DataFactory.blankNode(candidate)
-            return !this.allNodesById.has(blankNode.id) && !this.config.lookup.countQuads(blankNode, null, null, null)
-        })
-    }
-
-    private uniqueIdentifier(shapeSubject: NodeShapeTerm, available: (candidate: string) => boolean, namespace = ''): string {
-        const base = this.identifierBase(shapeSubject)
-        let index = 1
-        while (true) {
-            const candidate = `${base}-${index}`
-            if (available(candidate)) {
-                return namespace + candidate
-            }
-            index++
-        }
-    }
-
-    private identifierBase(shapeSubject: NodeShapeTerm): string {
-        const label = this.config.formShapes.getNodeShape(shapeSubject)?.label || shapeSubject.value
-        const local = label.split(/[\/#]/).filter(Boolean).pop() || label
-        return local
-            .trim()
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, '-')
-            .replace(/^-+|-+$/g, '') || 'node'
+    /** Saved resources authored with the given shape. */
+    public findNodesByShape(shape: NodeShapeTerm): ResourceRecord[] {
+        return this.config.authoring.list({ shape })
     }
 
     private renderedNodeKey(shapeSubject: NodeShapeTerm, nodeId: NamedNode | BlankNode): string {
         return JSON.stringify([shapeSubject.id, nodeId.id])
-    }
-
-    public toRDF(graph: Store): Store {
-        for (const rootNode of this.committedRootNodes) {
-            rootNode.toRDF(graph);
-        }
-        return graph;
     }
 
 }

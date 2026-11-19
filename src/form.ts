@@ -2,7 +2,7 @@ import { ShaclNode } from './dom-form/node'
 import { NodeRegistry } from './dom-form/node-registry'
 import { Config } from './config'
 import { ClassInstanceProvider, Plugin, listPlugins, registerPlugin } from './plugin'
-import { Store, NamedNode, DataFactory, Quad, BlankNode } from 'n3'
+import { Store, DataFactory, Quad } from 'n3'
 import { PREFIX_SHACL, REFERENCE_GRAPH, SHAPES_GRAPH } from './shacl/namespace'
 import { Editor, Theme } from './theme'
 import { serialize } from './serialize'
@@ -140,10 +140,6 @@ export class ShaclForm extends HTMLElement {
                             })
                             this.form.appendChild(button)
                         }
-                        // delete bound values from data graph, otherwise validation would be confused
-                        if (this.config.attributes.valuesSubject) {
-                            this.removeFromDataGraph(DataFactory.namedNode(this.config.attributes.valuesSubject))
-                        }
                         await this.validate(true)
                     }
                 } else if (this.config.store.countQuads(null, null, null, SHAPES_GRAPH) > 0) {
@@ -166,11 +162,24 @@ export class ShaclForm extends HTMLElement {
     }
 
     public toRDF(graph = new Store()): Store {
-        // this.shape?.toRDF(graph)
-        for (const rootNode of this.getSerializableRootNodes()) {
-            rootNode.toRDF(graph)
-        }
+        graph.addQuads(this.preview().store.getQuads(null, null, null, null))
         return graph
+    }
+
+    /**
+     * The authored graph as it stands: saved and loaded data with the active
+     * draft written in. Works on a copy; nothing is saved.
+     */
+    private preview(includeEmptyActiveRootNode = false) {
+        const preview = this.config.authoring.clone()
+        for (const rootNode of this.getSerializableRootNodes(includeEmptyActiveRootNode)) {
+            const edited = this.nodeRegistry.editing
+            if (edited && !edited.equals(rootNode.nodeId)) {
+                preview.rename(edited, rootNode.nodeId)
+            }
+            preview.save(rootNode.nodeId, rootNode.toDrafts())
+        }
+        return preview
     }
 
     public registerPlugin(plugin: Plugin) {
@@ -205,19 +214,18 @@ export class ShaclForm extends HTMLElement {
             }
         }
 
-        // Triples generated from the form go to a scratch store, not into the
-        // shapes or data stores, so nothing has to be cleaned up afterwards.
-        const generated = new Store()
-        const rootNodes = this.getSerializableRootNodes(includeEmptyActiveRootNode)
-        for (const rootNode of rootNodes) {
-            rootNode.toRDF(generated)
-        }
-        // add node target for validation for each root node. this is required in case of missing sh:targetClass in root shape
-        for (const rootNode of rootNodes) {
-            generated.add(new Quad(rootNode.shaclSubject, DataFactory.namedNode(PREFIX_SHACL + 'targetNode'), rootNode.nodeId, this.config.valuesGraphId))
+        const preview = this.preview(includeEmptyActiveRootNode)
+        // Root instances are validated against the shape they were authored with. This is
+        // required in case of missing sh:targetClass in the root shape. The triples live in
+        // a scratch store, so they never reach the exported graph.
+        const targets = new Store()
+        for (const resource of preview.list({ root: true })) {
+            if (resource.shape) {
+                targets.add(new Quad(resource.shape as any, DataFactory.namedNode(PREFIX_SHACL + 'targetNode'), resource.id, this.config.valuesGraphId))
+            }
         }
         try {
-            const dataset = this.createValidationDataset(generated)
+            const dataset = this.createValidationDataset(preview.store, targets)
             const report = await new Validator(dataset, { details: true, factory: DataFactory }).validate({ dataset })
             const unmappedResults: any[] = []
 
@@ -492,7 +500,7 @@ export class ShaclForm extends HTMLElement {
             return;
         }
 
-        this.nodeRegistry.commitRootNode(rootNode);
+        this.nodeRegistry.saveRoot(rootNode);
         this.refreshReusablePropertyOptions();
         const replacement = this.nodeRegistry.replaceRootNode(rootNode);
         this.setActiveNode(replacement);
@@ -512,13 +520,13 @@ export class ShaclForm extends HTMLElement {
         return current
     }
 
-    /** Shapes, authored/loaded data, imported documents and what the form generated (reference data from class providers is left out). */
-    private createValidationDataset(generated: Store): Store {
+    /** Shapes, the authored graph, imported documents and the validation targets (reference data from class providers is left out). */
+    private createValidationDataset(data: Store, targets: Store): Store {
         const dataset = new Store()
         dataset.addQuads(this.config.store.getQuads(null, null, null, null))
-        dataset.addQuads(this.config.authoring.store.getQuads(null, null, null, null))
+        dataset.addQuads(data.getQuads(null, null, null, null))
         dataset.addQuads(this.config.referenceStore.getQuads(null, null, null, null).filter(quad => !quad.graph.equals(REFERENCE_GRAPH)))
-        dataset.addQuads(generated.getQuads(null, null, null, null))
+        dataset.addQuads(targets.getQuads(null, null, null, null))
         return dataset
     }
 
@@ -600,17 +608,6 @@ export class ShaclForm extends HTMLElement {
     private refreshReusablePropertyOptions() {
         for (const property of this.form.querySelectorAll('shacl-property')) {
             (property as HTMLElement & { refreshReusableOptions?: () => void }).refreshReusableOptions?.()
-        }
-    }
-
-    private removeFromDataGraph(subject: NamedNode | BlankNode) {
-        this.config.attributes.valuesSubject
-        for (const quad of this.config.authoring.store.getQuads(subject, null, null, null)) {
-            this.config.authoring.store.delete(quad)
-            if (quad.object.termType === 'NamedNode' || quad.object.termType === 'BlankNode') {
-                // recurse
-                this.removeFromDataGraph(quad.object)
-            }
         }
     }
 }

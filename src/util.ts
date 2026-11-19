@@ -101,7 +101,9 @@ export function findInstancesOf(clazz: NamedNode, template: ShaclPropertyTemplat
         // find instances provided as reference data for linking
         instances.push(...template.config.referenceStore.getSubjects(RDF_PREDICATE_TYPE, clazz, REFERENCE_GRAPH))
         // find instances in the data graph
-        instances.push(...template.config.authoring.store.getSubjects(RDF_PREDICATE_TYPE, clazz, null))
+        instances.push(...template.config.authoring.store.getSubjects(RDF_PREDICATE_TYPE, clazz, null)
+            // saved resources are offered separately, as nodes to reuse from this form
+            .filter(subject => !template.config.authoring.get(subject as any)))
         // find instances in imported taxonomies
         findClassInstancesFromOwlImports(clazz, template, template.config.referenceStore, instances)
 

@@ -204,7 +204,7 @@ try {
         const childEditor = nestedNodeAfterClick?.querySelector('shacl-property .property-instance .editor')
         childEditor.value = 'Child value'
         childEditor.dispatchEvent(new Event('change', { bubbles: true }))
-        root.nodeCollection.commitRootNode(root)
+        root.nodeCollection.saveRoot(root)
         contactProperty?.refreshReusableOptions()
         const emailBranchActionsAfterReuse = addMenuActionLabelsForPath(contactProperty, 'http://example.org/email')
         const childChoiceBranchActionsAfterReuse = addMenuActionLabelsForPath(contactProperty, 'http://example.org/childChoice')

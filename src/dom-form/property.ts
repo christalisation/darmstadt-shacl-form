@@ -10,6 +10,7 @@ import { toRDF } from '../serialize'
 import { findPlugin } from '../plugin'
 import { PREFIX_SHACL, RDF_PREDICATE_TYPE } from '../shacl/namespace'
 import { termKey } from '../rdf'
+import type { ResourceRecord } from '../rdf'
 import { RokitButton, RokitCollapsible, RokitSelect } from '@ro-kit/ui-widgets'
 import { FormPropertyShape } from '../form-shape'
 import { UNAVAILABLE_ALTERNATIVE_BRANCH_MESSAGE } from './ui-messages'
@@ -123,7 +124,7 @@ export class ShaclProperty extends HTMLElement {
         // A node that already has an editor in this form (reused through the add
         // menu, or referenced a second time by loaded data) must not get a second
         // editor: render and serialise it as a reference to the same RDF node.
-        const alreadyAuthored = isRdfNode(value) && Boolean(this.template.parent.nodeRegistry.findNodeById(value))
+        const alreadyAuthored = isRdfNode(value) && (Boolean(this.template.parent.nodeRegistry.findNodeById(value)) || this.isSavedElsewhere(value))
         const referenceRequested = alreadyAuthored || Boolean(options.forceReference)
         if (this.template.shaclOr?.length || this.template.shaclXone?.length) {
             const options = this.template.shaclOr?.length ? this.template.shaclOr : this.template.shaclXone as Term[]
@@ -182,6 +183,16 @@ export class ShaclProperty extends HTMLElement {
             this.container.appendChild(instance!)
         }
         return instance!
+    }
+
+    /** True for a saved resource that is not part of the resource being edited: it is referenced, not edited here. */
+    private isSavedElsewhere(value: NamedNode | BlankNode): boolean {
+        const engine = this.template.config.authoring
+        if (!engine.get(value)) {
+            return false
+        }
+        const editing = this.template.parent.nodeRegistry.editing
+        return !(editing && engine.isWithin(value, editing))
     }
 
     /** Instances live directly in the element, or in the <details> wrapper when data-collapse is set. */
@@ -411,8 +422,8 @@ export class ShaclProperty extends HTMLElement {
             ul.appendChild(header)
             for (const node of reusableNodes) {
                 const li = document.createElement('li')
-                li.innerText = node.nodeId.id
-                li.dataset.value = JSON.stringify(node.nodeId)
+                li.innerText = node.id.value
+                li.dataset.value = JSON.stringify(node.id)
                 ul.appendChild(li)
             }
         }
@@ -501,8 +512,8 @@ export class ShaclProperty extends HTMLElement {
                 ul.appendChild(reuseHeader)
                 for (const node of reusableNodes) {
                     const li = document.createElement('li')
-                    li.innerText = node.nodeId.id
-                    li.dataset.value = encodeAlternativePathAddAction({ kind: 'linkAlternativePath', path, value: node.nodeId })
+                    li.innerText = node.id.value
+                    li.dataset.value = encodeAlternativePathAddAction({ kind: 'linkAlternativePath', path, value: node.id })
                     li.dataset.path = path
                     ul.appendChild(li)
                 }
@@ -599,25 +610,27 @@ export class ShaclProperty extends HTMLElement {
         return Array.from(shapes.values())
     }
 
-    private findReusableNodes(template = this.template): ShaclNode[] {
-        const nodes = new Map<string, ShaclNode>()
+    /** Saved resources this property could point at, except the ones the draft is being built inside. */
+    private findReusableNodes(template = this.template): ResourceRecord[] {
+        const registry = this.template.parent.nodeRegistry
+        const resources = new Map<string, ResourceRecord>()
         for (const clazz of this.getCandidateReferenceClasses(template)) {
-            for (const node of this.template.parent.nodeRegistry.findNodesByClass(clazz)) {
-                nodes.set(node.nodeId.id, node)
+            for (const resource of registry.findNodesByClass(clazz)) {
+                resources.set(termKey(resource.id), resource)
             }
         }
         for (const shape of this.getReferenceShapeTerms(template)) {
-            for (const node of this.template.parent.nodeRegistry.findNodesByShape(shape)) {
-                nodes.set(node.nodeId.id, node)
+            for (const resource of registry.findNodesByShape(shape)) {
+                resources.set(termKey(resource.id), resource)
             }
         }
-        return Array.from(nodes.values()).filter(node => !this.isCurrentPathNode(node))
+        return Array.from(resources.values()).filter(resource => !this.isCurrentPathNode(resource))
     }
 
-    private isCurrentPathNode(node: ShaclNode): boolean {
+    private isCurrentPathNode(resource: ResourceRecord): boolean {
         let current: ShaclNode | undefined = this.template.parent
         while (current) {
-            if (current.nodeId.equals(node.nodeId)) {
+            if (current.nodeId.equals(resource.id)) {
                 return true
             }
             current = current.parent
@@ -793,6 +806,10 @@ function appendRemoveButton(instance: HTMLElement, label: string, forceRemovable
         instance.classList.add('fadeOut')
         setTimeout(() => {
             const parent = instance.parentElement
+            // nodes of a removed instance must not stay known to the draft
+            for (const node of instance.querySelectorAll<ShaclNode>('shacl-node')) {
+                node.nodeRegistry.unregisterNode(node)
+            }
             instance.remove()
             parent?.dispatchEvent(new Event('change', { bubbles: true, cancelable: true }))
         }, 200)

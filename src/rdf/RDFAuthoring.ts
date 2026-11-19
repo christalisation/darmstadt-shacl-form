@@ -156,6 +156,11 @@ export class RDFAuthoring {
         return this.records.get(termKey(id))
     }
 
+    /** True when `id` is `root` itself or a nested resource that `root` owns, directly or through other owned resources. */
+    isWithin(id: ResourceId, root: ResourceId): boolean {
+        return id.equals(root) || this.ownedBy(root).some(record => record.id.equals(id))
+    }
+
     /** Subjects present in the graph that no shape has claimed (kept untouched, exported as they are). */
     unboundSubjects(): ResourceId[] {
         const subjects = new Map<string, ResourceId>()
@@ -264,6 +269,15 @@ export class RDFAuthoring {
     datasetWithout(id: ResourceId): Store {
         const hidden = new Set([termKey(id), ...this.ownedBy(id).map(record => termKey(record.id))])
         return new Store(this.store.getQuads(null, null, null, null).filter(quad => !hidden.has(termKey(quad.subject))))
+    }
+
+    /** Independent copy (graph and registry, not the subscribers), to preview a save without changing anything. */
+    clone(): RDFAuthoring {
+        const copy = new RDFAuthoring(new Store(this.store.getQuads(null, null, null, null)), this.graph)
+        for (const [key, record] of this.records) {
+            copy.records.set(key, { ...record })
+        }
+        return copy
     }
 
     /** Copy of the whole graph. */
