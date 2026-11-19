@@ -104,7 +104,10 @@ export class FormShapeRegistry {
             const candidate = this.shaclShapes.getNodeShape(candidateSubject)
             const candidateClasses = candidate?.targets.flatMap(target => target.kind === 'class' ? [target.class] : []) || []
             if (candidateClasses.some(candidateClass =>
-                baseClasses.some(baseClass => this.shaclShapes.isSubclassOf(candidateClass, baseClass))
+                // A compatible shape is a more specific choice (proper subclass).
+                // A shape that targets the very same class is another view of the
+                // base shape, not an alternative to it.
+                baseClasses.some(baseClass => !candidateClass.equals(baseClass) && this.shaclShapes.isSubclassOf(candidateClass, baseClass))
             )) {
                 candidates.push(candidateSubject)
             }

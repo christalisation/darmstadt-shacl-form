@@ -71,7 +71,7 @@ describe('open defects (characterisation)', () => {
     })
 
     describe('S2/S3 choice of the node shape behind sh:class', () => {
-        it.fails('prefers the shape that composes the others when several shapes share a target class', async () => {
+        it('prefers the shape that composes the others when several shapes share a target class', async () => {
             // The properties-only shape is declared first on purpose.
             const shapes = `${PREFIXES}
                 ex:InnerShape a sh:NodeShape ; sh:targetClass ex:T ;
@@ -82,7 +82,7 @@ describe('open defects (characterisation)', () => {
             expect(form.config.shaclShapes.findNodeShapeByTargetClass(namedNode(`${EX}T`))?.value).toBe(`${EX}OuterShape`)
         })
 
-        it.fails('does not replace the declared shape by an unrelated shape with the same target class (RML parentTriplesMap)', async () => {
+        it('does not replace the declared shape by an unrelated shape with the same target class (RML parentTriplesMap)', async () => {
             const form = await render({
                 'data-shapes': rmlShapes(),
                 'data-shape-subject': `${SHP}RMLRefObjectMapShape`,

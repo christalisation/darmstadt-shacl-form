@@ -148,9 +148,34 @@ export class ShaclShapeRegistry {
         }
     }
 
+    /**
+     * Finds the node shape that describes instances of a class.
+     *
+     * Several shapes may target the same class, typically a "properties" shape
+     * that an outer shape composes with sh:and or node-level sh:node. The outer
+     * shape is the complete description, so shapes composed by another candidate
+     * are dropped; the document order only decides between unrelated candidates.
+     */
     findNodeShapeByTargetClass(targetClass: NamedNode): Term | undefined {
-        return this.store.getSubjects(SHACL_PREDICATE_TARGET_CLASS, targetClass, null)
-            .find(subject => this.canResolveNodeShape(subject))
+        const candidates = this.uniqueTerms(
+            this.store.getSubjects(SHACL_PREDICATE_TARGET_CLASS, targetClass, null)
+                .filter(subject => this.canResolveNodeShape(subject))
+        )
+        if (candidates.length <= 1) {
+            return candidates[0]
+        }
+
+        const composed = new Set<string>()
+        for (const candidate of candidates) {
+            for (const constraint of this.getNodeShape(candidate)?.constraints || []) {
+                if (constraint.kind === 'and') {
+                    constraint.shapes.forEach(shape => composed.add(termKey(shape)))
+                } else if (constraint.kind === 'node') {
+                    composed.add(termKey(constraint.shape))
+                }
+            }
+        }
+        return candidates.find(candidate => !composed.has(termKey(candidate))) || candidates[0]
     }
 
     findNodeShapesByTargetObjectsOf(predicate: NamedNode): Term[] {
