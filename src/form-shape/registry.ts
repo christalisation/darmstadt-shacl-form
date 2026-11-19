@@ -88,8 +88,11 @@ export class FormShapeRegistry {
     }
 
     getCompatibleNodeShapeTerms(baseShape: Term): Term[] {
-        const base = this.getNodeShape(baseShape)
-        if (!base || base.targetClasses.length === 0) {
+        // Read the target classes from the semantic registry: compiling the
+        // base shape here would re-enter the compiler, which asks for compatible
+        // shapes while compiling, and never terminates on recursive shapes.
+        const baseClasses = this.shaclShapes.getTargetClasses(baseShape)
+        if (baseClasses.length === 0) {
             return []
         }
 
@@ -101,7 +104,7 @@ export class FormShapeRegistry {
             const candidate = this.shaclShapes.getNodeShape(candidateSubject)
             const candidateClasses = candidate?.targets.flatMap(target => target.kind === 'class' ? [target.class] : []) || []
             if (candidateClasses.some(candidateClass =>
-                base.targetClasses.some(baseClass => this.shaclShapes.isSubclassOf(candidateClass, baseClass))
+                baseClasses.some(baseClass => this.shaclShapes.isSubclassOf(candidateClass, baseClass))
             )) {
                 candidates.push(candidateSubject)
             }

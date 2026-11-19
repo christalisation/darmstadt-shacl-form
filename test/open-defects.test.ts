@@ -62,7 +62,7 @@ describe('open defects (characterisation)', () => {
                                 [ sh:path ex:employs ; sh:node ex:PersonShape ] .`,
         }
         for (const [name, shapes] of Object.entries(variants)) {
-            it.fails(`renders a form for: ${name}`, async () => {
+            it(`renders a form for: ${name}`, async () => {
                 const form = await render({ 'data-shapes': PREFIXES + shapes, 'data-shape-subject': `${EX}PersonShape` })
                 expect(form.form.textContent).not.toContain('RangeError')
                 expect(form.shadowRoot!.querySelector('shacl-node')).not.toBeNull()
