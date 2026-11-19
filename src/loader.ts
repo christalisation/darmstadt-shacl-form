@@ -1,9 +1,9 @@
 import { Store, Quad, NamedNode, DataFactory } from 'n3'
-import { DATA_GRAPH, DCTERMS_PREDICATE_CONFORMS_TO, OWL_PREDICATE_IMPORTS, REFERENCE_GRAPH, SHACL_PREDICATE_CLASS, SHACL_PREDICATE_TARGET_CLASS, SHAPES_GRAPH } from './shacl/namespace'
+import { DATA_GRAPH, DCTERMS_PREDICATE_CONFORMS_TO, OWL_PREDICATE_IMPORTS, RDF_PREDICATE_TYPE, REFERENCE_GRAPH, SHACL_OBJECT_NODE_SHAPE, SHACL_PREDICATE_CLASS, SHACL_PREDICATE_TARGET_CLASS, SHAPES_GRAPH } from './shacl/namespace'
 import { Config } from './config'
 import { isURL } from './util'
 import { ShaclShapeValidator } from './shacl'
-import { parseRdf } from './rdf'
+import { parseRdf, RDFAuthoring } from './rdf'
 
 
 // cache external data in module scope (and not in Loader instance) to avoid requesting
@@ -74,6 +74,36 @@ export class Loader {
             }
         }
 
+        this.distribute(store)
+    }
+
+    /**
+     * Splits what was loaded into the three stores the form works with:
+     * - shapes stay in the store handed to the shape registries;
+     * - the data graph becomes the authored output graph;
+     * - class instances and owl:imports content become read-only reference data.
+     * An imported document that declares node shapes also stays in the shapes store,
+     * because shapes may legitimately come from an import.
+     */
+    private distribute(store: Store) {
+        const authoring = new RDFAuthoring(new Store(), this.config.valuesGraphId)
+        const dataQuads = store.getQuads(null, null, null, DATA_GRAPH)
+        authoring.loadExisting(dataQuads)
+        store.removeQuads(dataQuads)
+
+        const reference = new Store()
+        for (const graph of store.getGraphs(null, null, null)) {
+            if (graph.equals(SHAPES_GRAPH) || graph.termType === 'DefaultGraph') {
+                continue
+            }
+            reference.addQuads(store.getQuads(null, null, null, graph))
+            if (store.countQuads(null, RDF_PREDICATE_TYPE, SHACL_OBJECT_NODE_SHAPE, graph) === 0) {
+                store.removeQuads(store.getQuads(null, null, null, graph))
+            }
+        }
+
+        this.config.authoring = authoring
+        this.config.referenceStore = reference
         this.config.store = store
     }
     

@@ -3,7 +3,7 @@ import { NodeRegistry } from './dom-form/node-registry'
 import { Config } from './config'
 import { ClassInstanceProvider, Plugin, listPlugins, registerPlugin } from './plugin'
 import { Store, NamedNode, DataFactory, Quad, BlankNode } from 'n3'
-import { DATA_GRAPH, PREFIX_SHACL, REFERENCE_GRAPH, SHAPES_GRAPH } from './shacl/namespace'
+import { PREFIX_SHACL, REFERENCE_GRAPH, SHAPES_GRAPH } from './shacl/namespace'
 import { Editor, Theme } from './theme'
 import { serialize } from './serialize'
 import { findLabel, removePrefixes } from './util'
@@ -205,23 +205,19 @@ export class ShaclForm extends HTMLElement {
             }
         }
 
-        this.clearGeneratedValuesGraph()
-        // if (this.shape) {
-        //     this.shape.toRDF(this.config.store)
-        //     // add node target for validation. this is required in case of missing sh:targetClass in root shape
-        //     this.config.store.add(new Quad(this.shape.shaclSubject, DataFactory.namedNode(PREFIX_SHACL + 'targetNode'), this.shape.nodeId, this.config.valuesGraphId))
+        // Triples generated from the form go to a scratch store, not into the
+        // shapes or data stores, so nothing has to be cleaned up afterwards.
+        const generated = new Store()
         const rootNodes = this.getSerializableRootNodes(includeEmptyActiveRootNode)
-        if (rootNodes.length) {
-            for (const rootNode of rootNodes) {
-                rootNode.toRDF(this.config.store)
-            }
-            // add node target for validation for each root node. this is required in case of missing sh:targetClass in root shape
-            for (const rootNode of rootNodes) {
-                this.config.store.add(new Quad(rootNode.shaclSubject, DataFactory.namedNode(PREFIX_SHACL + 'targetNode'), rootNode.nodeId, this.config.valuesGraphId))
-            }
+        for (const rootNode of rootNodes) {
+            rootNode.toRDF(generated)
+        }
+        // add node target for validation for each root node. this is required in case of missing sh:targetClass in root shape
+        for (const rootNode of rootNodes) {
+            generated.add(new Quad(rootNode.shaclSubject, DataFactory.namedNode(PREFIX_SHACL + 'targetNode'), rootNode.nodeId, this.config.valuesGraphId))
         }
         try {
-            const dataset = this.createValidationDataset()
+            const dataset = this.createValidationDataset(generated)
             const report = await new Validator(dataset, { details: true, factory: DataFactory }).validate({ dataset })
             const unmappedResults: any[] = []
 
@@ -516,14 +512,13 @@ export class ShaclForm extends HTMLElement {
         return current
     }
 
-    private clearGeneratedValuesGraph() {
-        const graph = this.config.valuesGraphId || DataFactory.defaultGraph()
-        this.config.store.removeQuads(this.config.store.getQuads(null, null, null, graph))
-    }
-
-    private createValidationDataset(): Store {
+    /** Shapes, authored/loaded data, imported documents and what the form generated (reference data from class providers is left out). */
+    private createValidationDataset(generated: Store): Store {
         const dataset = new Store()
-        dataset.addQuads(this.config.store.getQuads(null, null, null, null).filter(quad => !quad.graph.equals(REFERENCE_GRAPH)))
+        dataset.addQuads(this.config.store.getQuads(null, null, null, null))
+        dataset.addQuads(this.config.authoring.store.getQuads(null, null, null, null))
+        dataset.addQuads(this.config.referenceStore.getQuads(null, null, null, null).filter(quad => !quad.graph.equals(REFERENCE_GRAPH)))
+        dataset.addQuads(generated.getQuads(null, null, null, null))
         return dataset
     }
 
@@ -610,8 +605,8 @@ export class ShaclForm extends HTMLElement {
 
     private removeFromDataGraph(subject: NamedNode | BlankNode) {
         this.config.attributes.valuesSubject
-        for (const quad of this.config.store.getQuads(subject, null, null, DATA_GRAPH)) {
-            this.config.store.delete(quad)
+        for (const quad of this.config.authoring.store.getQuads(subject, null, null, null)) {
+            this.config.authoring.store.delete(quad)
             if (quad.object.termType === 'NamedNode' || quad.object.termType === 'BlankNode') {
                 // recurse
                 this.removeFromDataGraph(quad.object)

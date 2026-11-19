@@ -8,7 +8,7 @@ import { ShaclPropertyTemplate } from './property-template'
 import { Editor, fieldFactory, InputListEntry } from '../theme'
 import { toRDF } from '../serialize'
 import { findPlugin } from '../plugin'
-import { DATA_GRAPH, PREFIX_SHACL, RDF_PREDICATE_TYPE } from '../shacl/namespace'
+import { PREFIX_SHACL, RDF_PREDICATE_TYPE } from '../shacl/namespace'
 import { termKey } from '../rdf'
 import { RokitButton, RokitCollapsible, RokitSelect } from '@ro-kit/ui-widgets'
 import { FormPropertyShape } from '../form-shape'
@@ -81,10 +81,10 @@ export class ShaclProperty extends HTMLElement {
                 for (const path of paths) {
                     if (parent.linked) {
                         // for linked resource, get values in all graphs
-                        values.push(...config.store.getQuads(valueSubject, path, null, null))
+                        values.push(...config.lookup.getQuads(valueSubject, path, null, null))
                     } else {
                         // get values only from data graph
-                        values.push(...config.store.getQuads(valueSubject, path, null, DATA_GRAPH))
+                        values.push(...config.authoring.store.getQuads(valueSubject, path, null, null))
                     }
                 }
             }
@@ -164,7 +164,7 @@ export class ShaclProperty extends HTMLElement {
             let linked = false
             if (value && !(value instanceof Literal)) {
                 const clazz = this.getRdfClassToLinkOrCreate(effectiveTemplate)
-                if (clazz && this.template.config.store.countQuads(value, RDF_PREDICATE_TYPE, clazz, DATA_GRAPH) === 0) {
+                if (clazz && this.template.config.authoring.store.countQuads(value, RDF_PREDICATE_TYPE, clazz, null) === 0) {
                     // value is not in data graph, so must be a link in the shapes graph
                     linked = true
                 }
@@ -285,7 +285,7 @@ export class ShaclProperty extends HTMLElement {
         }
         for (const targetClasses of targetClassesByShape) {
             for (const targetClass of targetClasses) {
-                if (this.template.config.store.countQuads(value, RDF_PREDICATE_TYPE, targetClass, null) > 0) {
+                if (this.template.config.lookup.countQuads(value, RDF_PREDICATE_TYPE, targetClass, null) > 0) {
                     return true
                 }
             }

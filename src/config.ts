@@ -5,6 +5,7 @@ import { Loader } from './loader'
 import { Theme } from './theme'
 import { ShaclShapeRegistry, ShaclShapeResolver } from './shacl'
 import { FormRootSelection, FormShapeCompiler, FormShapeRegistry } from './form-shape'
+import { RDFAuthoring, UnionQuadSource } from './rdf'
 
 export class ElementAttributes {
     shapes: string | null = null
@@ -41,6 +42,13 @@ export class Config {
     shaclShapes!: ShaclShapeRegistry
     formShapes!: FormShapeRegistry
     rootSelection!: FormRootSelection
+
+    /** Authored and loaded data: the output graph. Replaced on every load. */
+    authoring = new RDFAuthoring()
+    /** Read-only reference data (class instances, owl:imports): looked up, never exported. */
+    referenceStore = new Store()
+    /** Look-ups that must see shapes, authored data and reference data alike (labels, instances). */
+    readonly lookup = new UnionQuadSource(() => [this._store, this.authoring.store, this.referenceStore])
 
     lists: Record<string, Term[]> = {}
     groups: Array<string> = []
@@ -127,7 +135,7 @@ export class Config {
             shapeResolver: resolver,
         })
         this.formShapes = new FormShapeRegistry(compiler, this.shaclShapes)
-        this.rootSelection = new FormRootSelection(store, this.shaclShapes)
+        this.rootSelection = new FormRootSelection(store, this.shaclShapes, () => this.authoring.store)
         this.lists = this.shaclShapes.lists
         this.groups = this.shaclShapes.propertyGroupIds
     }

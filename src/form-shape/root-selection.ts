@@ -15,10 +15,23 @@ export type RootShapeOptions = {
  * fallback therefore stays conservative and exposes all declared NodeShapes.
  */
 export class FormRootSelection {
+    /**
+     * @param store the shapes (and, when no data store is given, the data in the loaded-data graph)
+     * @param dataStore the authored data, read in every graph
+     */
     constructor(
         private readonly store: Store,
         private readonly shaclShapes: ShaclShapeRegistry,
+        private readonly dataStore?: () => Store,
     ) {}
+
+    private get data(): Store {
+        return this.dataStore ? this.dataStore() : this.store
+    }
+
+    private get dataGraph() {
+        return this.dataStore ? null : DATA_GRAPH
+    }
 
     findRootNodeShapes(options: RootShapeOptions = {}): NodeShapeTerm[] {
         const rootShapes: NodeShapeTerm[] = []
@@ -36,11 +49,11 @@ export class FormRootSelection {
             return this.uniqueNodeShapes(rootShapes)
         }
 
-        if (options.valuesSubject && this.store.countQuads(null, null, null, DATA_GRAPH) > 0) {
+        if (options.valuesSubject && this.data.countQuads(null, null, null, this.dataGraph) > 0) {
             const valueSubject = DataFactory.namedNode(options.valuesSubject)
             const valueSubjectTypes = [
-                ...this.store.getQuads(valueSubject, RDF_PREDICATE_TYPE, null, DATA_GRAPH),
-                ...this.store.getQuads(valueSubject, DCTERMS_PREDICATE_CONFORMS_TO, null, DATA_GRAPH),
+                ...this.data.getQuads(valueSubject, RDF_PREDICATE_TYPE, null, this.dataGraph),
+                ...this.data.getQuads(valueSubject, DCTERMS_PREDICATE_CONFORMS_TO, null, this.dataGraph),
             ]
 
             if (valueSubjectTypes.length === 0) {

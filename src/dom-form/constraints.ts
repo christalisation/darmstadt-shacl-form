@@ -325,7 +325,7 @@ export function resolveShaclOrConstraintOnProperty(subjects: Term[], value: Term
             }
         }
     } else {
-        const types = config.store.getObjects(value, RDF_PREDICATE_TYPE, null)
+        const types = config.lookup.getObjects(value, RDF_PREDICATE_TYPE, null)
         for (const subject of subjects) {
             const options = config.store.getQuads(subject, null, null, null)
             for (const quad of options) {
@@ -363,7 +363,7 @@ export function resolveShaclOrConstraintOnNode(subjects: Term[], value: Term, co
         // A branch matches when the value already has data for any of its properties.
         const subjectMatches = propertySubjects.some(propertySubject =>
             config.store.getObjects(propertySubject, `${PREFIX_SHACL}path`, null)
-                .some(path => config.store.countQuads(value, path, null, null) > 0))
+                .some(path => config.lookup.countQuads(value, path, null, null) > 0))
         if (subjectMatches) {
             return propertySubjects
         }

@@ -1,6 +1,7 @@
 import { Literal, NamedNode, Prefixes, Quad, Store } from 'n3'
-import { DATA_GRAPH, PREFIX_FOAF, PREFIX_RDFS, PREFIX_SHACL, PREFIX_SKOS, REFERENCE_GRAPH, RDFS_PREDICATE_SUBCLASS_OF, RDF_PREDICATE_TYPE, SHAPES_GRAPH, SKOS_PREDICATE_BROADER, SKOS_PREDICATE_NARROWER } from './shacl/namespace'
+import { PREFIX_FOAF, PREFIX_RDFS, PREFIX_SHACL, PREFIX_SKOS, REFERENCE_GRAPH, RDFS_PREDICATE_SUBCLASS_OF, RDF_PREDICATE_TYPE, SHAPES_GRAPH, SKOS_PREDICATE_BROADER, SKOS_PREDICATE_NARROWER } from './shacl/namespace'
 import { Term } from '@rdfjs/types'
+import { QuadSource } from './rdf'
 import { InputListEntry } from './theme'
 import { ShaclPropertyTemplate } from './dom-form/property-template'
 import { ShaclNode } from './dom-form/node'
@@ -56,10 +57,10 @@ export function findLabel(quads: Quad[], languages: string[]): string {
     findObjectValueByPredicate(quads, 'name', PREFIX_FOAF, languages)
 }
 
-export function createInputListEntries(subjects: Term[], shapesGraph: Store, languages: string[]): InputListEntry[] {
+export function createInputListEntries(subjects: Term[], source: QuadSource, languages: string[]): InputListEntry[] {
     const entries: InputListEntry[] = []
     for (const subject of subjects) {
-        entries.push({ value: subject, label: findLabel(shapesGraph.getQuads(subject, null, null, null), languages), children: [] })
+        entries.push({ value: subject, label: findLabel(source.getQuads(subject, null, null, null), languages), children: [] })
     }
     return entries
 }
@@ -93,16 +94,16 @@ export function findInstancesOf(clazz: NamedNode, template: ShaclPropertyTemplat
     // if template has sh:in, then just use that as class instances
     if (template.shaclIn) {
         const list = template.config.lists[template.shaclIn]
-        return createInputListEntries(list?.length ? list : [], template.config.store, template.config.languages)
+        return createInputListEntries(list?.length ? list : [], template.config.lookup, template.config.languages)
     } else {
         // find instances in the shapes graph
         const instances = template.config.store.getSubjects(RDF_PREDICATE_TYPE, clazz, SHAPES_GRAPH)
         // find instances provided as reference data for linking
-        instances.push(...template.config.store.getSubjects(RDF_PREDICATE_TYPE, clazz, REFERENCE_GRAPH))
+        instances.push(...template.config.referenceStore.getSubjects(RDF_PREDICATE_TYPE, clazz, REFERENCE_GRAPH))
         // find instances in the data graph
-        instances.push(...template.config.store.getSubjects(RDF_PREDICATE_TYPE, clazz, DATA_GRAPH))
+        instances.push(...template.config.authoring.store.getSubjects(RDF_PREDICATE_TYPE, clazz, null))
         // find instances in imported taxonomies
-        findClassInstancesFromOwlImports(clazz, template, template.config.store, instances)
+        findClassInstancesFromOwlImports(clazz, template, template.config.referenceStore, instances)
 
         // initialize structures needed for building a class instance hierarchy
         const nodes = new Map<string, InputListEntry>()   // URI -> InputListEntry
@@ -110,22 +111,22 @@ export function findInstancesOf(clazz: NamedNode, template: ShaclPropertyTemplat
 
         // initialize all instances as InputListEntry's with no children
         for (const instance of instances) {
-            nodes.set(instance.id, { value: instance, label: findLabel(template.config.store.getQuads(instance, null, null, null), template.config.languages), children: [] })
+            nodes.set(instance.id, { value: instance, label: findLabel(template.config.lookup.getQuads(instance, null, null, null), template.config.languages), children: [] })
         }
 
         // record broader/narrower/subClassOf hierarchical relationships
         for (const instance of instances) {
-            for (const parent of template.config.store.getObjects(instance, SKOS_PREDICATE_BROADER, null)) {
+            for (const parent of template.config.lookup.getObjects(instance, SKOS_PREDICATE_BROADER, null)) {
                 if (nodes.has(parent.id)) {
                     childToParent.set(instance.id, parent.id)
                 }
             }
-            for (const child of template.config.store.getObjects(instance, SKOS_PREDICATE_NARROWER, null)) {
+            for (const child of template.config.lookup.getObjects(instance, SKOS_PREDICATE_NARROWER, null)) {
                 if (nodes.has(child.id)) {
                     childToParent.set(child.id, instance.id)
                 }
             }
-            for (const parent of template.config.store.getObjects(instance, RDFS_PREDICATE_SUBCLASS_OF, null)) {
+            for (const parent of template.config.lookup.getObjects(instance, RDFS_PREDICATE_SUBCLASS_OF, null)) {
                 if (nodes.has(parent.id)) {
                     childToParent.set(instance.id, parent.id)
                 }
@@ -146,7 +147,7 @@ export function findInstancesOf(clazz: NamedNode, template: ShaclPropertyTemplat
         }
 
         // add sub class instances
-        for (const subClass of template.config.store.getSubjects(RDFS_PREDICATE_SUBCLASS_OF, clazz, null)) {
+        for (const subClass of template.config.lookup.getSubjects(RDFS_PREDICATE_SUBCLASS_OF, clazz, null)) {
             roots.push(...findInstancesOf(subClass as NamedNode, template))
         }
         return roots

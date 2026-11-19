@@ -39,7 +39,7 @@ export abstract class Theme {
         let name = value.value
         let lang: HTMLElement | null = null
         if (value instanceof NamedNode) {
-            const quads = template.config.store.getQuads(name, null, null, null)
+            const quads = template.config.lookup.getQuads(name, null, null, null)
             if (quads.length) {
                 const s = findLabel(quads, template.config.languages)
                 if (s) {
@@ -96,14 +96,14 @@ export function fieldFactory(template: ShaclPropertyTemplate, value: Term | null
 
         // check if it is a list
         if (template.shaclInValues?.length) {
-            const listEntries = createInputListEntries(template.shaclInValues, template.config.store, template.config.languages)
+            const listEntries = createInputListEntries(template.shaclInValues, template.config.lookup, template.config.languages)
             return template.config.theme.createListEditor(template.label, value, required, listEntries, template)
         }
 
         if (template.shaclIn) {
             const list = template.config.lists[template.shaclIn]
             if (list?.length) {
-                const listEntries = createInputListEntries(list, template.config.store, template.config.languages)
+                const listEntries = createInputListEntries(list, template.config.lookup, template.config.languages)
                 return template.config.theme.createListEditor(template.label, value, required, listEntries, template)
             }
             else {

@@ -91,7 +91,7 @@ export class NodeRegistry {
             return true
         }
         const existingNode = this.allNodesById.get(nodeId.id)
-        return (!existingNode || existingNode === node) && !this.config.store.countQuads(nodeId, null, null, null)
+        return (!existingNode || existingNode === node) && !this.config.lookup.countQuads(nodeId, null, null, null)
     }
 
     public updateNodeId(node: ShaclNode, nodeId: NamedNode | BlankNode): boolean {
@@ -140,14 +140,14 @@ export class NodeRegistry {
         return this.uniqueIdentifier(shapeSubject, candidate => {
             const iri = namespace + candidate
             const node = DataFactory.namedNode(iri)
-            return !this.allNodesById.has(node.id) && !this.config.store.countQuads(node, null, null, null)
+            return !this.allNodesById.has(node.id) && !this.config.lookup.countQuads(node, null, null, null)
         }, namespace)
     }
 
     private uniqueBlankNodeId(shapeSubject: NodeShapeTerm): string {
         return this.uniqueIdentifier(shapeSubject, candidate => {
             const blankNode = DataFactory.blankNode(candidate)
-            return !this.allNodesById.has(blankNode.id) && !this.config.store.countQuads(blankNode, null, null, null)
+            return !this.allNodesById.has(blankNode.id) && !this.config.lookup.countQuads(blankNode, null, null, null)
         })
     }
 
