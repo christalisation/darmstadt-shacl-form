@@ -1,7 +1,7 @@
 import { ShaclNode } from './node'
 import { Config } from '../config'
 import { BlankNode, DataFactory, NamedNode } from 'n3'
-import { PREFIX_SHACL } from '../shacl/namespace'
+import { PREFIX_SHACL, RDF_PREDICATE_TYPE } from '../shacl/namespace'
 import type { NodeShapeTerm } from '../shacl'
 import type { ResourceId, ResourceRecord } from '../rdf'
 
@@ -15,8 +15,10 @@ import type { ResourceId, ResourceRecord } from '../rdf'
 export class NodeRegistry {
     /** One draft per root shape. */
     public rootNodes: ShaclNode[] = []
-    /** Resource opened for editing: its stored triples are hidden while its draft stands in for them. */
+    /** Resource opened for editing: its draft stands in for its stored version. */
     public editing: ResourceId | undefined
+    /** A single resource is given (data-values-subject) and edited in place: there is no instance list. */
+    public directEdit = false
     private allNodesById: Map<string, ShaclNode> = new Map() // the key string will be node.nodeId.id
     public readonly config: Config
 
@@ -28,22 +30,97 @@ export class NodeRegistry {
         // remove all previously registered nodes and root nodes
         this.rootNodes = [];
         this.editing = undefined;
+        this.directEdit = false;
         this.allNodesById.clear();
-        const rootSubjects = this.config.rootSelection.findRootNodeShapes({
+
+        let valuesSubject = this.config.attributes.valuesSubject
+        if (valuesSubject?.startsWith('_:')) {
+            // The parser relabels blank nodes, so a label cannot be matched; they are reached through the instance list.
+            console.warn(`data-values-subject '${valuesSubject}' is a blank node label and cannot be resolved; use the instance list instead`)
+            valuesSubject = null
+        }
+        let rootSubjects = this.config.rootSelection.findRootNodeShapes({
             shapeSubject: this.config.attributes.shapeSubject,
-            valuesSubject: this.config.attributes.valuesSubject,
+            valuesSubject,
         });
-        const valueSubject = this.config.attributes.valuesSubject ? DataFactory.namedNode(this.config.attributes.valuesSubject) : undefined;
+        const valueSubject = valuesSubject ? DataFactory.namedNode(valuesSubject) : undefined;
+        if (valueSubject) {
+            rootSubjects = this.shapesCompatibleWith(valueSubject, rootSubjects)
+        }
+
+        if (valueSubject && rootSubjects.length === 1) {
+            // one resource, edited in place
+            this.directEdit = true
+            this.editing = valueSubject
+            this.rootNodes.push(this.createRootNode(rootSubjects[0], valueSubject))
+            this.bindDraft(this.rootNodes[0])
+            return
+        }
 
         for (const subject of rootSubjects) {
-            this.rootNodes.push(this.createRootNode(subject, valueSubject));
+            this.rootNodes.push(this.createRootNode(subject));
         }
         if (valueSubject) {
-            this.editing = valueSubject
-            for (const root of this.rootNodes) {
-                this.bindDraft(root)
+            this.config.authoring.bind(valueSubject, rootSubjects[0], { root: true })
+        }
+        this.bindLoadedRoots(rootSubjects)
+    }
+
+    /** The instance list replaces the single draft when there are several shapes to create or instances to manage. */
+    public get listMode(): boolean {
+        return !this.directEdit && (this.rootNodes.length > 1 || this.config.authoring.list({ root: true }).length > 0)
+    }
+
+    /** Among the shapes offered for a resource, those whose target class its types match (or that name no class). */
+    private shapesCompatibleWith(resource: NamedNode, shapes: NodeShapeTerm[]): NodeShapeTerm[] {
+        const types = this.config.authoring.store.getObjects(resource, RDF_PREDICATE_TYPE, null)
+        const compatible = shapes.filter(shape => {
+            const classes = this.config.formShapes.getNodeShape(shape)?.targetClasses || []
+            return classes.length === 0 || classes.some(clazz => types.some(type => type.equals(clazz)))
+        })
+        return compatible.length ? compatible : shapes
+    }
+
+    /**
+     * Claims loaded resources for the root shapes: a resource typed with a shape's
+     * target class becomes an instance of it. A blank node that exactly one other
+     * resource points at is part of that resource, not an instance of its own.
+     */
+    private bindLoadedRoots(rootSubjects: NodeShapeTerm[]): void {
+        const engine = this.config.authoring
+        for (const shape of rootSubjects) {
+            for (const clazz of this.config.formShapes.getNodeShape(shape)?.targetClasses || []) {
+                for (const subject of engine.store.getSubjects(RDF_PREDICATE_TYPE, clazz, null)) {
+                    if ((subject.termType !== 'NamedNode' && subject.termType !== 'BlankNode') || engine.get(subject as ResourceId)?.shape) {
+                        continue
+                    }
+                    if (subject.termType === 'BlankNode' && engine.store.getQuads(null, null, subject, null).length === 1) {
+                        continue
+                    }
+                    engine.bind(subject as ResourceId, shape, { root: true })
+                }
             }
         }
+    }
+
+    /** Opens a saved instance for editing: a draft built from the engine's data. */
+    public openForEdit(resource: ResourceRecord): ShaclNode {
+        this.editing = resource.id
+        const shape = resource.shape as NodeShapeTerm
+        const node = new ShaclNode(shape, this, resource.id, undefined, undefined, this.config.shaclShapes.getLabel(shape) || shape.value)
+        this.bindDraft(node)
+        return node
+    }
+
+    /** True for a draft that edits a saved instance (as opposed to the draft slot of a shape). */
+    public isEditDraft(node: ShaclNode): boolean {
+        return !this.rootNodes.includes(node)
+    }
+
+    /** Throws an edit draft away; the saved version is unchanged. */
+    public closeEdit(node: ShaclNode): void {
+        this.discardDraft(node)
+        this.editing = undefined
     }
 
     public createRootNode(subject: NodeShapeTerm, valueSubject?: NamedNode | BlankNode): ShaclNode {
@@ -82,7 +159,7 @@ export class NodeRegistry {
         return replacement;
     }
 
-    private discardDraft(root: ShaclNode): void {
+    public discardDraft(root: ShaclNode): void {
         for (const node of [root, ...root.querySelectorAll<ShaclNode>('shacl-node')]) {
             this.unregisterNode(node)
         }

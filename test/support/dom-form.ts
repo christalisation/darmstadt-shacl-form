@@ -71,18 +71,17 @@ export function sleep(ms: number): Promise<void> {
     return new Promise(resolve => setTimeout(resolve, ms))
 }
 
-/** Selects a root shape by its label in the multi-root selector and returns the displayed root node element. */
+/** Opens a new draft of a root shape, by the label of its group in the instance list, and returns the displayed root node element. */
 export async function selectRootShape(form: TestForm, label: string): Promise<HTMLElement & { nodeId: { termType: string, value: string } }> {
     const root = form.shadowRoot!
     const backLink = root.querySelector<HTMLElement>('.breadcrumb-container a')
     backLink?.click()
-    const selector = root.querySelector('.root-selector-container select') as HTMLSelectElement
-    const option = [...selector.options].find(candidate => candidate.textContent?.trim() === label)
-    if (!option) {
-        throw new Error(`Root shape "${label}" not found; available: ${[...selector.options].map(o => o.textContent?.trim()).join(', ')}`)
+    const groups = [...root.querySelectorAll<HTMLElement>('.instance-group')]
+    const group = groups.find(candidate => candidate.querySelector('h3')?.textContent?.trim() === label)
+    if (!group) {
+        throw new Error(`Root shape "${label}" not found; available: ${groups.map(g => g.querySelector('h3')?.textContent?.trim()).join(', ')}`)
     }
-    selector.value = option.value
-    selector.dispatchEvent(new Event('change'))
+    group.querySelector<HTMLElement>('.new-instance-button')!.click()
     await sleep(50)
     return root.querySelector('shacl-node') as HTMLElement & { nodeId: { termType: string, value: string } }
 }

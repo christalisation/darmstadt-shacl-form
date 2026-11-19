@@ -12,6 +12,21 @@ export type Editor = HTMLElement & {
 }
 export type InputListEntry = { value: Term | string, label?: string, children?: InputListEntry[] }
 
+export interface InstanceListGroup {
+    /** Identifier of the root shape the group creates instances of. */
+    shapeId: string
+    label: string
+    /** A new, unsaved instance of this shape is waiting in the form. */
+    draftInProgress: boolean
+    instances: { id: string, label: string, references: number }[]
+}
+
+export interface InstanceListHandlers {
+    onNew: (group: number) => void
+    onEdit: (group: number, instance: number) => void
+    onDelete: (group: number, instance: number) => void
+}
+
 export abstract class Theme {
     stylesheet: CSSStyleSheet
 
@@ -81,8 +96,69 @@ export abstract class Theme {
     abstract createBooleanEditor(label: string, value: Term | null, required: boolean, template: ShaclPropertyTemplate): HTMLElement
     abstract createFileEditor(label: string, value: Term | null, required: boolean, template: ShaclPropertyTemplate): HTMLElement
     abstract createButton(label: string, primary: boolean): HTMLElement
-    abstract createRootSelector(options: {label: string, value: string}[]): { container: HTMLElement, selector: HTMLSelectElement };
     abstract createBreadcrumb(items: {label: string, action: () => void}[], activeItemLabel: string): HTMLElement;
+
+    /**
+     * The list of instances the user can create, edit and delete, one section per
+     * root shape. Buttons come from createButton, so every theme styles them its own way.
+     */
+    createInstanceList(groups: InstanceListGroup[], handlers: InstanceListHandlers): HTMLElement {
+        const container = document.createElement('div')
+        container.classList.add('instance-list')
+        groups.forEach((group, groupIndex) => {
+            const section = document.createElement('section')
+            section.classList.add('instance-group')
+            section.dataset.shape = group.shapeId
+
+            const header = document.createElement('div')
+            header.classList.add('instance-group-header')
+            const title = document.createElement('h3')
+            title.innerText = group.label
+            header.appendChild(title)
+            const newButton = this.createButton(group.draftInProgress ? `Continue ${group.label}` : `＋ New ${group.label}`, true)
+            newButton.classList.add('new-instance-button')
+            newButton.addEventListener('click', event => { event.preventDefault(); handlers.onNew(groupIndex) })
+            header.appendChild(newButton)
+            section.appendChild(header)
+
+            const list = document.createElement('ul')
+            list.classList.add('instance-items')
+            group.instances.forEach((instance, instanceIndex) => {
+                const item = document.createElement('li')
+                item.classList.add('instance-item')
+                item.dataset.nodeId = instance.id
+                const name = document.createElement('span')
+                name.classList.add('instance-label')
+                name.innerText = instance.label
+                name.title = instance.id
+                item.appendChild(name)
+                if (instance.references) {
+                    const badge = document.createElement('span')
+                    badge.classList.add('instance-references')
+                    badge.innerText = `referenced by ${instance.references}`
+                    item.appendChild(badge)
+                }
+                const edit = this.createButton('Edit', false)
+                edit.classList.add('edit-instance-button')
+                edit.addEventListener('click', event => { event.preventDefault(); handlers.onEdit(groupIndex, instanceIndex) })
+                item.appendChild(edit)
+                const remove = this.createButton('Delete', false)
+                remove.classList.add('delete-instance-button')
+                remove.addEventListener('click', event => { event.preventDefault(); handlers.onDelete(groupIndex, instanceIndex) })
+                item.appendChild(remove)
+                list.appendChild(item)
+            })
+            if (!group.instances.length) {
+                const empty = document.createElement('li')
+                empty.classList.add('instance-empty')
+                empty.innerText = 'No instance yet.'
+                list.appendChild(empty)
+            }
+            section.appendChild(list)
+            container.appendChild(section)
+        })
+        return container
+    }
 
 }
 

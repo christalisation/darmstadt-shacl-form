@@ -7,6 +7,7 @@ import { PREFIX_SHACL, REFERENCE_GRAPH, SHAPES_GRAPH } from './shacl/namespace'
 import { Editor, Theme } from './theme'
 import { serialize } from './serialize'
 import { findLabel, removePrefixes } from './util'
+import type { ResourceId } from './rdf'
 import { Validator } from 'shacl-engine'
 import { RokitCollapsible } from '@ro-kit/ui-widgets'
 
@@ -23,7 +24,8 @@ export class ShaclForm extends HTMLElement {
 
     private viewContainer: HTMLElement | undefined
     private breadcrumbContainer: HTMLElement | undefined
-    private rootSelectorContainer: HTMLElement | undefined
+    private instanceListContainer: HTMLElement | undefined
+    private unsubscribeAuthoring: (() => void) | undefined
     private commitRootButtonContainer: HTMLElement | undefined
     private activeRootNode: ShaclNode | undefined
 
@@ -95,6 +97,13 @@ export class ShaclForm extends HTMLElement {
                         .breadcrumb-container span.separator { margin: 0 0.5em; }
                         .commit-root-container { display: flex; justify-content: flex-end; margin: 0.25rem 0 0.75rem; }
                         .commit-root-button { align-self: flex-end; }
+                        .instance-group { margin-bottom: 1.5rem; }
+                        .instance-group-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+                        .instance-items { list-style: none; padding: 0; margin: 0.5rem 0 0; }
+                        .instance-item { display: flex; align-items: center; gap: 0.5rem; padding: 0.35rem 0; border-top: 1px solid rgba(128, 128, 128, 0.3); }
+                        .instance-label { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+                        .instance-references { font-size: 0.8em; opacity: 0.7; }
+                        .instance-empty { opacity: 0.6; font-style: italic; }
                     `);
                     styles.push(navigationStyleSheet);
 
@@ -105,11 +114,13 @@ export class ShaclForm extends HTMLElement {
                     }
                     this.shadowRoot!.adoptedStyleSheets = styles
 
-                    // Multiple root nodes support: 
-                    if (this.nodeRegistry.rootNodes.length > 1) {
-                        // more than one root node, create the selector UI 
+                    // Several shapes to create instances of, or instances to manage: list them.
+                    this.instanceListContainer = undefined
+                    this.viewContainer = undefined
+                    this.unsubscribeAuthoring?.()
+                    if (this.nodeRegistry.listMode) {
                         this.createNavigationUI()
-                        this.showRootSelector()
+                        this.showInstanceList()
                     } else {
                         // only one root node, display it directly
                         const rootNode = this.nodeRegistry.rootNodes[0]
@@ -349,26 +360,18 @@ export class ShaclForm extends HTMLElement {
     }
 
     private createNavigationUI() {
-        const options = this.nodeRegistry.rootNodes.map((node, index) => {
-            const label = findLabel(this.config.store.getQuads(node.shaclSubject, null, null, null), this.config.languages) || node.shaclSubject.value;
-            return { label, value: index.toString() };
-        });
-
-        const { container, selector } = this.config.theme.createRootSelector(options);
-        this.rootSelectorContainer = container;
-
-        selector.addEventListener('change', () => {
-            const selectedIndex = parseInt(selector.value, 10);
-            if (!isNaN(selectedIndex)) {
-                const selectedNode = this.nodeRegistry.rootNodes[selectedIndex];
-                this.setActiveNode(selectedNode);
+        this.instanceListContainer = document.createElement('div')
+        this.instanceListContainer.className = 'instance-list-container'
+        this.viewContainer = document.createElement('div')
+        this.viewContainer.className = 'view-container'
+        this.form.appendChild(this.instanceListContainer)
+        this.form.appendChild(this.viewContainer)
+        // the list follows the engine: saved, edited and deleted instances show up at once
+        this.unsubscribeAuthoring = this.config.authoring.subscribe(() => {
+            if (this.instanceListContainer && this.instanceListContainer.style.display !== 'none') {
+                this.renderInstanceList()
             }
-        });
-
-        this.viewContainer = document.createElement('div');
-        this.viewContainer.className = 'view-container';
-        this.form.appendChild(this.rootSelectorContainer);
-        this.form.appendChild(this.viewContainer);
+        })
     }
 
     private setActiveNode(node: ShaclNode) {
@@ -384,30 +387,88 @@ export class ShaclForm extends HTMLElement {
                 this.form.appendChild(displayNode);
             }
         }
-        if (this.rootSelectorContainer) {
-            this.rootSelectorContainer.style.display = 'none';
+        if (this.instanceListContainer) {
+            this.instanceListContainer.style.display = 'none';
         }
         this.updateBreadcrumb(node);
         this.updateCommitRootButton(node);
         this.refreshReusablePropertyOptions();
     }
 
-    private showRootSelector() {
+    /** Shows the instance list. A draft that edits a saved instance is dropped; new drafts wait in their shape's slot. */
+    private showInstanceList() {
+        const active = this.activeRootNode
+        if (active && this.nodeRegistry.isEditDraft(active)) {
+            this.nodeRegistry.closeEdit(active)
+        }
         this.activeRootNode = undefined;
-        this.viewContainer!.replaceChildren();
+        this.viewContainer?.replaceChildren();
         if (this.breadcrumbContainer) {
             this.breadcrumbContainer.remove();
             this.breadcrumbContainer = undefined;
         }
         this.removeCommitRootButton();
-        if (this.rootSelectorContainer) {
-            this.rootSelectorContainer.style.display = 'block';
-            // Reset selector
-            const selector = this.rootSelectorContainer.querySelector('select, mdui-select');
-            if (selector) {
-                (selector as HTMLSelectElement).value = '';
-            }
+        if (this.instanceListContainer) {
+            this.instanceListContainer.style.display = 'block';
+            this.renderInstanceList()
         }
+    }
+
+    private instanceLabel(id: { value: string }, node: any): string {
+        return findLabel(this.config.authoring.store.getQuads(node, null, null, null), this.config.languages) || removePrefixes(id.value, this.config.prefixes)
+    }
+
+    private renderInstanceList() {
+        if (!this.instanceListContainer) {
+            return
+        }
+        const engine = this.config.authoring
+        const slots = this.nodeRegistry.rootNodes
+        const groups = slots.map(slot => ({
+            shapeId: slot.shaclSubject.value,
+            label: this.config.shaclShapes.getLabel(slot.shaclSubject) || removePrefixes(slot.shaclSubject.value, this.config.prefixes),
+            draftInProgress: slot.hasSerializableValue(),
+            instances: engine.list({ root: true, shape: slot.shaclSubject }).map(resource => ({
+                id: resource.id.value,
+                label: this.instanceLabel(resource.id, resource.id),
+                references: engine.referencesTo(resource.id).length,
+            })),
+        }))
+        const instancesOf = (group: number) => engine.list({ root: true, shape: slots[group].shaclSubject })
+        this.instanceListContainer.replaceChildren(this.config.theme.createInstanceList(groups, {
+            onNew: group => this.setActiveNode(slots[group]),
+            onEdit: (group, instance) => {
+                const resource = instancesOf(group)[instance]
+                if (resource) {
+                    this.setActiveNode(this.nodeRegistry.openForEdit(resource))
+                }
+            },
+            onDelete: (group, instance) => {
+                const resource = instancesOf(group)[instance]
+                if (resource) {
+                    this.deleteInstance(resource.id)
+                }
+            },
+        }))
+    }
+
+    private async deleteInstance(id: ResourceId) {
+        const engine = this.config.authoring
+        const referencing = [...new Set(engine.referencesTo(id).map(quad => quad.subject.value))]
+        const message = `Delete ${this.instanceLabel(id, id)}?` + (referencing.length
+            ? `\n\nIt is referenced by ${referencing.join(', ')}; those links will be removed.`
+            : '')
+        if (!this.confirmAction(message)) {
+            return
+        }
+        engine.deleteResource(id)
+        this.refreshReusablePropertyOptions()
+        this.dispatchChange(await this.validate(true))
+    }
+
+    /** window.confirm where there is a window to ask; environments without one go ahead. */
+    private confirmAction(message: string): boolean {
+        return typeof window.confirm === 'function' ? window.confirm(message) : true
     }
 
     private updateBreadcrumb(node: ShaclNode) {
@@ -431,11 +492,11 @@ export class ShaclForm extends HTMLElement {
         }
 
         const breadcrumbItems: { label: string, action: () => void }[] = [];
-        // add root selector link only if there are multiple root shapes
-        if (this.nodeRegistry.rootNodes.length > 1) {
+        // way back to the instance list
+        if (this.instanceListContainer) {
             breadcrumbItems.push({
-                label: 'Select Shape',
-                action: () => this.showRootSelector()
+                label: 'Instances',
+                action: () => this.leaveToInstanceList()
             });
         }
 
@@ -452,15 +513,16 @@ export class ShaclForm extends HTMLElement {
 
     private updateCommitRootButton(node: ShaclNode) {
         this.removeCommitRootButton();
-        if (!this.config.editMode || this.config.attributes.valuesSubject) {
+        if (!this.config.editMode || this.nodeRegistry.directEdit) {
             return;
         }
 
         const rootNode = this.getTopLevelNode(node);
         const label = findLabel(this.config.store.getQuads(rootNode.shaclSubject, null, null, null), this.config.languages) || 'node';
-        const button = this.config.theme.createButton(`Add ${label}`, true);
+        const editing = this.nodeRegistry.isEditDraft(rootNode);
+        const button = this.config.theme.createButton(editing ? `Save ${label}` : `Add ${label}`, true);
         button.classList.add('commit-root-button');
-        button.title = `Create another root instance of ${label}.`;
+        button.title = editing ? `Save the changes to this ${label}.` : `Create another root instance of ${label}.`;
         button.addEventListener('click', (event) => {
             event.preventDefault();
             this.commitActiveRootNode().catch(error => console.warn(error));
@@ -485,9 +547,19 @@ export class ShaclForm extends HTMLElement {
         }
     }
 
+    /** Back to the list from a draft; edits to a saved instance are only kept by saving them. */
+    private leaveToInstanceList() {
+        const active = this.activeRootNode
+        if (active && this.nodeRegistry.isEditDraft(active) && active.hasSerializableValue()
+            && !this.confirmAction('Discard the changes that were not saved?')) {
+            return
+        }
+        this.showInstanceList()
+    }
+
     private async commitActiveRootNode() {
         const rootNode = this.activeRootNode;
-        if (!rootNode || this.config.attributes.valuesSubject) {
+        if (!rootNode || this.nodeRegistry.directEdit) {
             return;
         }
         if (!this.form.reportValidity()) {
@@ -500,10 +572,19 @@ export class ShaclForm extends HTMLElement {
             return;
         }
 
+        const wasEdit = this.nodeRegistry.isEditDraft(rootNode)
         this.nodeRegistry.saveRoot(rootNode);
         this.refreshReusablePropertyOptions();
-        const replacement = this.nodeRegistry.replaceRootNode(rootNode);
-        this.setActiveNode(replacement);
+        if (wasEdit) {
+            this.nodeRegistry.closeEdit(rootNode)
+        }
+        const replacement = wasEdit ? undefined : this.nodeRegistry.replaceRootNode(rootNode);
+        if (this.instanceListContainer) {
+            this.activeRootNode = undefined
+            this.showInstanceList()
+        } else if (replacement) {
+            this.setActiveNode(replacement);
+        }
         const updatedReport = await this.validate(true);
         this.dispatchChange(updatedReport);
     }

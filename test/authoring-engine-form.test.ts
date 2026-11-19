@@ -6,7 +6,7 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { DataFactory } from 'n3'
-import { commitActiveRoot, defineShaclForm, renderForm, restoreDom, setEditorValue, sleep, TestForm } from './support/dom-form'
+import { commitActiveRoot, defineShaclForm, renderForm, restoreDom, selectRootShape, setEditorValue, sleep, TestForm } from './support/dom-form'
 
 const EX = 'http://example.org/'
 const { namedNode } = DataFactory
@@ -97,7 +97,8 @@ describe('RDFAuthoring engine behind the form', () => {
     it('validates what it exports: a loaded resource that breaks a shape makes the report fail', async () => {
         const values = `${PREFIXES} ex:bad a ex:Person .`
         const form = await renderForm({ 'data-shapes': SHAPES, 'data-values': values, 'data-shape-subject': `${EX}PersonShape`, 'data-values-namespace': `${EX}data/` }) as AnyForm
-        await setEditorValue(form.shadowRoot!, `${EX}name`, 'Alice')
+        const draft = await selectRootShape(form, 'Person')
+        await setEditorValue(draft, `${EX}name`, 'Alice')
 
         const report = await form.validate(false, true)
 

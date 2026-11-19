@@ -42,12 +42,6 @@ export class BootstrapTheme extends DefaultTheme {
         return button
     }
 
-    createRootSelector(options: { label: string; value: string }[]): { container: HTMLElement; selector: HTMLSelectElement } {
-        const { container, selector } = super.createRootSelector(options);
-        selector.classList.add('form-select');
-        return { container, selector };
-    }
-
     createBreadcrumb(items: { label: string; action: () => void }[], activeItemLabel: string): HTMLElement {
         const nav = document.createElement('nav');
         nav.setAttribute('aria-label', 'breadcrumb');

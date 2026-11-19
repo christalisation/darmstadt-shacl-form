@@ -142,13 +142,13 @@ try {
         }
 
         async function selectRootShape(form, label) {
-            const selector = form.shadowRoot.querySelector('.root-selector-container select')
-            const option = selector ? [...selector.options].find(option => option.textContent.trim() === label) : undefined
-            if (!selector || !option) {
+            // back to the instance list if a draft is open, then start a new draft of the shape
+            form.shadowRoot.querySelector('.breadcrumb-container a')?.click()
+            const group = [...form.shadowRoot.querySelectorAll('.instance-group')].find(group => group.querySelector('h3')?.textContent.trim() === label)
+            if (!group) {
                 throw new Error(`Root option not found: ${label}`)
             }
-            selector.value = option.value
-            selector.dispatchEvent(new Event('change', { bubbles: true }))
+            group.querySelector('.new-instance-button').click()
             await new Promise(resolve => setTimeout(resolve, 250))
             return form.shadowRoot.querySelector('shacl-node')
         }
@@ -403,8 +403,7 @@ try {
         genericRoots.dataset.shapes = shapes
         document.body.appendChild(genericRoots)
         await waitForLoad(genericRoots)
-        const rootSelector = genericRoots.shadowRoot.querySelector('.root-selector-container select')
-        const rootOptions = rootSelector ? [...rootSelector.options].map(option => option.textContent.trim()) : []
+        const rootOptions = [...genericRoots.shadowRoot.querySelectorAll('.instance-group h3')].map(heading => heading.textContent.trim())
 
         const starMapForm = await createForm('http://w3id.org/rml/shapes/RMLTriplesMapShape', {
             valuesNamespace: 'http://example.org/',
@@ -523,7 +522,7 @@ try {
                         form.shadowRoot &&
                         !form.hasAttribute('loading') &&
                         form.dataset.shapes &&
-                        form.shadowRoot.querySelector('.root-selector-container select')
+                        form.shadowRoot.querySelector('.instance-group')
                     ) {
                         resolve()
                         return
@@ -540,13 +539,11 @@ try {
 
         const form = document.getElementById('shacl-form')
         await waitForDemoLoad(form)
-        const selector = form.shadowRoot.querySelector('.root-selector-container select')
-        const option = [...selector.options].find(option => option.textContent.trim() === rootLabel)
-        if (!option) {
+        const group = [...form.shadowRoot.querySelectorAll('.instance-group')].find(group => group.querySelector('h3')?.textContent.trim() === rootLabel)
+        if (!group) {
             throw new Error(`Root option not found: ${rootLabel}`)
         }
-        selector.value = option.value
-        selector.dispatchEvent(new Event('change', { bubbles: true }))
+        group.querySelector('.new-instance-button').click()
         await new Promise(resolve => setTimeout(resolve, 250))
         const root = form.shadowRoot.querySelector('shacl-node')
         const generatedRootId = root?.dataset.nodeId
@@ -564,7 +561,7 @@ try {
     }
 
     const triplesMapDemoResult = await checkRmlDemoRootIri('TriplesMap', 'http://example.org/TM-images')
-    const joinDemoResult = await checkRmlDemoRootIri('Join', 'http://example.org/Join-images')
+    const subjectMapDemoResult = await checkRmlDemoRootIri('SubjectMap', 'http://example.org/SubjectMap-images')
 
     assert(result.predicateObjectMapText.includes('graph') && result.predicateObjectMapText.includes('graphMap'), `PredicateObjectMap is missing graph/graphMap actions:\n${result.predicateObjectMapText}`)
     assert(result.predicateObjectMapText.includes('predicate') && result.predicateObjectMapText.includes('predicateMap'), 'PredicateObjectMap is missing predicate/predicateMap actions')
@@ -653,8 +650,8 @@ try {
     assert(triplesMapDemoResult.showNodeIds === true, 'RML demo does not expose node IDs')
     assert(triplesMapDemoResult.generatedRootId === 'http://example.org/triplesmap-1', 'RML demo did not create a readable TriplesMap IRI')
     assert(triplesMapDemoResult.customizedRootId === 'http://example.org/TM-images', 'RML demo did not preserve explicit TriplesMap IRI edit')
-    assert(joinDemoResult.generatedRootId === 'http://example.org/join-1', 'RML demo did not create a readable Join IRI')
-    assert(joinDemoResult.customizedRootId === 'http://example.org/Join-images', `RML demo did not preserve explicit Join IRI edit: ${joinDemoResult.customizedRootId}`)
+    assert(subjectMapDemoResult.generatedRootId === 'http://example.org/subjectmap-1', 'RML demo did not create a readable SubjectMap IRI')
+    assert(subjectMapDemoResult.customizedRootId === 'http://example.org/SubjectMap-images', `RML demo did not preserve explicit SubjectMap IRI edit: ${subjectMapDemoResult.customizedRootId}`)
 
     const uniqueNotFoundUrls = [...new Set(notFoundUrls)]
     console.log(`rml browser smoke passed${uniqueNotFoundUrls.length ? `; 404 URLs: ${uniqueNotFoundUrls.join(', ')}` : ''}`)

@@ -218,8 +218,7 @@ try {
         selectedAlternativeEditor.dispatchEvent(new Event('change', { bubbles: true }))
 
         const multi = await createForm()
-        const selector = multi.shadowRoot.querySelector('.root-selector-container select')
-        const rootOptions = selector ? [...selector.options].map(option => option.textContent) : []
+        const rootOptions = [...multi.shadowRoot.querySelectorAll('.instance-group h3')].map(heading => heading.textContent)
 
         const blank = await createForm({
             shapeSubject: 'http://example.org/SecondShape',
