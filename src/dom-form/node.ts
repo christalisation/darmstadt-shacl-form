@@ -7,9 +7,11 @@ import { ShaclProperty } from './property'
 import { createShaclGroup } from './group'
 import { createShaclOrConstraint, resolveShaclOrConstraintOnNode } from './constraints'
 import { Config } from '../config'
+import { localName } from '../util'
+import { pathToString } from '../shacl'
 import { termKey } from '../rdf'
 import { NodeRegistry } from './node-registry'
-import { FormPropertyShape } from '../form-shape'
+import { FormNodeShape, FormPropertyShape } from '../form-shape'
 
 /**
  * DOM custom element for a rendered NodeShape instance.
@@ -80,6 +82,9 @@ export class ShaclNode extends HTMLElement {
             this.dataset.nodeId = this.nodeId.id
             if (this.config.attributes.showNodeIds !== null) {
                 this.appendChild(this.createNodeIdDisplay())
+            }
+            if (this.config.attributes.showShapeSources !== null) {
+                this.appendChild(this.createShapeSourceCaption(this.describeNodeShape(formShape)))
             }
 
             // first initialize owl:imports, this is needed before adding properties to properly resolve class instances etc.
@@ -287,6 +292,9 @@ export class ShaclNode extends HTMLElement {
         // do not add empty properties (i.e. properties with no instances). This can be the case e.g. in viewer mode when there is no data for the respective property.
         if (property.childElementCount > 0) {
             parentElement.appendChild(property)
+            if (this.config.attributes.showShapeSources !== null && formPropertyShape) {
+                property.prepend(this.createShapeSourceCaption(this.describePropertyShape(formPropertyShape)))
+            }
         }
     }
 
@@ -349,6 +357,34 @@ export class ShaclNode extends HTMLElement {
     private isFormPropertyShape(value: Term | FormPropertyShape): value is FormPropertyShape {
         return typeof (value as FormPropertyShape).label === 'string' &&
             Array.isArray((value as FormPropertyShape).sourceShapes)
+    }
+
+    /** Short readable name of a shape: the last segment of its IRI, or _:id for a blank node. */
+    private shapeName(shape: Term): string {
+        return shape.termType === 'BlankNode' ? `_:${shape.value}` : localName(shape.value)
+    }
+
+    private describeNodeShape(formShape: FormNodeShape | undefined): string {
+        const composed = (formShape?.composedNodeShapes || []).map(shape => this.shapeName(shape))
+        return `shape: ${this.shapeName(this.shaclSubject)}` + (composed.length ? ` + ${composed.join(', ')}` : '')
+    }
+
+    /** The chain of shapes through which a field became part of this node, then the property shape itself. */
+    private describePropertyShape(property: FormPropertyShape): string {
+        const chain = property.sourceShapes.map(shape => this.shapeName(shape)).join(' › ')
+        const paths = property.writablePath
+            ? localName(property.writablePath.value)
+            : (property.pathAlternatives || []).map(path => localName(path.value)).join(' | ') || (property.path ? pathToString(property.path) : 'none')
+        // an anonymous property shape has no name worth showing: its path identifies it
+        const name = property.id.termType === 'BlankNode' ? '' : `${this.shapeName(property.id)}, `
+        return `from ${chain} · ${name}path ${paths}`
+    }
+
+    private createShapeSourceCaption(text: string): HTMLElement {
+        const caption = document.createElement('div')
+        caption.classList.add('shape-source')
+        caption.innerText = text
+        return caption
     }
 
     private createNodeIdDisplay(): HTMLElement {

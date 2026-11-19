@@ -97,6 +97,7 @@ export class ShaclForm extends HTMLElement {
                         .breadcrumb-container span.separator { margin: 0 0.5em; }
                         .commit-root-container { display: flex; justify-content: flex-end; margin: 0.25rem 0 0.75rem; }
                         .commit-root-button { align-self: flex-end; }
+                        .shape-source { align-self: stretch; text-align: left; font: 0.72rem/1.3 ui-monospace, Menlo, monospace; color: #888; margin: 0 0 0.15rem; overflow-wrap: anywhere; }
                         .instance-group { margin-bottom: 1.5rem; }
                         .instance-group-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
                         .instance-items { list-style: none; padding: 0; margin: 0.5rem 0 0; }

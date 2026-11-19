@@ -30,6 +30,8 @@ export class ElementAttributes {
     submitButton: string | null = null
     generateNodeShapeReference: string | null = null
     showNodeIds: string | null = null
+    /** Shows, under each node and field, the shape (and the chain of composed shapes) it comes from. */
+    showShapeSources: string | null = null
 }
 
 export class Config {

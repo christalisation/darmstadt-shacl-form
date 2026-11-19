@@ -165,6 +165,7 @@ Common attributes include:
 | `data-shapes` / `data-shapes-url` | Shapes Graph input. |
 | `data-shape-subject` | Explicit root NodeShape IRI(s), space-separated: the kinds of resource the user can create. |
 | `data-values` / `data-values-url` | Existing RDF data graph input. |
+| `data-show-shape-sources` | Shows, under each node and field, the shape it comes from, the chain of composed shapes (`sh:and`, node-level `sh:node`) and the property's `sh:path`. For inspection and screenshots. |
 | `data-values-subject` | Existing or generated root RDF node IRI (an IRI, not a blank node label). With one compatible shape the resource is edited in place; without it, every loaded instance is listed. |
 | `data-values-namespace` | Namespace for generated NamedNode identifiers. |
 | `data-show-node-ids` | Show/edit generated NamedNode IRIs in the form. |

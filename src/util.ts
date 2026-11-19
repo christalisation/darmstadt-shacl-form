@@ -65,6 +65,11 @@ export function createInputListEntries(subjects: Term[], source: QuadSource, lan
     return entries
 }
 
+/** The last segment of an IRI: what follows the final / or #. */
+export function localName(iri: string): string {
+    return iri.split(/[\/#]/).filter(Boolean).pop() || iri
+}
+
 export function removePrefixes(id: string, prefixes: Prefixes): string {
     for (const key in prefixes) {
         // need to ignore type check. 'prefix' is a string and not a NamedNode<string> (seems to be a bug in n3 typings)
