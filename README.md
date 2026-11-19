@@ -35,7 +35,10 @@ It does **not** claim complete SHACL Core authoring coverage.
 
 Currently demonstrated capabilities include:
 
-- multiple root form instances in the same authored RDF graph;
+- multiple root form instances in the same authored RDF graph, managed through
+  an instance list (create, reopen, change, delete; loaded resources are listed
+  too);
+- loaded data the shapes do not describe is kept when a resource is edited;
 - nested RDF resources through node-valued properties;
 - node reuse while preserving RDF node identity;
 - authoring-projectable `sh:or` / `sh:xone` alternatives;
@@ -160,9 +163,9 @@ Common attributes include:
 | Attribute | Purpose |
 | --- | --- |
 | `data-shapes` / `data-shapes-url` | Shapes Graph input. |
-| `data-shape-subject` | Explicit root NodeShape IRI(s). |
+| `data-shape-subject` | Explicit root NodeShape IRI(s), space-separated: the kinds of resource the user can create. |
 | `data-values` / `data-values-url` | Existing RDF data graph input. |
-| `data-values-subject` | Existing or generated root RDF node IRI. |
+| `data-values-subject` | Existing or generated root RDF node IRI (an IRI, not a blank node label). With one compatible shape the resource is edited in place; without it, every loaded instance is listed. |
 | `data-values-namespace` | Namespace for generated NamedNode identifiers. |
 | `data-show-node-ids` | Show/edit generated NamedNode IRIs in the form. |
 | `data-skip-shape-validation` | Skip SHACL-SHACL validation of the Shapes Graph. |
