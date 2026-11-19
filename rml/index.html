@@ -65,10 +65,9 @@
             link.download = 'rml-output.ttl';
             link.click();
         });
+        // RML Core + IO shapes adapted for authoring (see the header of the file).
         const shapeFiles = [
-            'core-authoring.ttl',
-            'io.ttl',
-            'authoring-overlay.ttl'
+            'core-io-adapted.ttl'
         ];
         Promise.all(
             shapeFiles.map(file =>

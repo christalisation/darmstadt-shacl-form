@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs'
 const chromePath = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const port = 5175
 const origin = `http://127.0.0.1:${port}`
-// Active RML fixtures: the same three files, in the same order, as rml/index.html.
+// RML fixtures of the forms built here: the three files below. The demo page itself loads
+// rml/core-io-adapted.ttl, the same shapes with the adaptation of DD-001 and form hints.
 const rmlShapes = [
     'rml/core-authoring.ttl',
     'rml/io.ttl',
