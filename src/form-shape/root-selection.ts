@@ -1,5 +1,5 @@
 import { DataFactory, Store } from 'n3'
-import { DATA_GRAPH, DCTERMS_PREDICATE_CONFORMS_TO, RDF_PREDICATE_TYPE, SHACL_PREDICATE_TARGET_CLASS } from '../constants'
+import { DATA_GRAPH, DCTERMS_PREDICATE_CONFORMS_TO, RDF_PREDICATE_TYPE, SHACL_PREDICATE_TARGET_CLASS } from '../shacl/namespace'
 import { termKey } from '../rdf'
 import { NodeShapeTerm, ShaclShapeRegistry } from '../shacl'
 

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DataFactory, Parser, Store, Term } from 'n3'
-import { DATA_GRAPH, DCTERMS_PREDICATE_CONFORMS_TO, RDF_PREDICATE_TYPE } from '../src/constants'
+import { DATA_GRAPH, DCTERMS_PREDICATE_CONFORMS_TO, RDF_PREDICATE_TYPE } from '../src/shacl/namespace'
 import { FormRootSelection, FormShapeCompiler, FormShapeRegistry } from '../src/form-shape'
 import { getAlternativePredicatePaths, pathToString, ShaclPath, ShaclShapeRegistry, ShaclShapeResolver } from '../src/shacl'
 

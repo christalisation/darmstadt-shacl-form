@@ -1,5 +1,5 @@
 import { BlankNode, DataFactory, NamedNode, Writer, Quad, Literal, Prefixes } from 'n3'
-import { PREFIX_XSD, RDF_PREDICATE_TYPE, PREFIX_SHACL } from './constants'
+import { PREFIX_XSD, RDF_PREDICATE_TYPE, PREFIX_SHACL } from './shacl/namespace'
 import { Editor } from './theme'
 import { NodeObject } from 'jsonld'
 

@@ -6,7 +6,7 @@ import { InputListEntry, Editor } from '../theme'
 import { Literal, NamedNode } from 'n3'
 import { Term as N3Term }  from 'n3'
 import css from './material.css?raw'
-import { PREFIX_SHACL, PREFIX_XSD, XSD_DATATYPE_STRING } from '../constants'
+import { PREFIX_SHACL, PREFIX_XSD, XSD_DATATYPE_STRING } from '../shacl/namespace'
 import { RokitSelect } from '@ro-kit/ui-widgets'
 
 export class MaterialTheme extends Theme {

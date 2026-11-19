@@ -1,6 +1,6 @@
 import { Store } from 'n3'
 import { Literal, Term } from '@rdfjs/types'
-import { PREFIX_RDF, RDF_PREDICATE_TYPE } from '../constants'
+import { PREFIX_RDF, RDF_PREDICATE_TYPE } from '../shacl/namespace'
 
 export class RdfReader {
     private listsCache: Record<string, Term[]> | undefined

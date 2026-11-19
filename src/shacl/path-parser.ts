@@ -1,7 +1,7 @@
 import { NamedNode, Term } from '@rdfjs/types'
 import { RdfReader } from '../rdf'
 import { ShaclPath } from './path'
-import { SH, RDF_VOCAB } from './vocabulary'
+import { SH, RDF_VOCAB } from './namespace'
 
 export class ShaclPathParser {
     constructor(private readonly rdf: RdfReader) {}

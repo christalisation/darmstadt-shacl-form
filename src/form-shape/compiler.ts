@@ -9,7 +9,7 @@ import {
     ShaclPropertyShape,
     ShaclShapeResolver,
 } from '../shacl'
-import { PREFIX_RDF } from '../constants'
+import { PREFIX_RDF } from '../shacl/namespace'
 import { termKey } from '../rdf'
 import { FormLogicalAlternative, FormNodeShape, FormPropertyShape, FormValueConstraints } from './model'
 

@@ -1,12 +1,12 @@
 import { BlankNode as N3BlankNode, NamedNode as N3NamedNode, Quad, Store, Term as N3Term } from 'n3'
 import { NamedNode, Term } from '@rdfjs/types'
-import { PREFIX_FOAF, PREFIX_RDFS, PREFIX_SHACL, PREFIX_SKOS, RDF_PREDICATE_TYPE, SHACL_OBJECT_NODE_SHAPE, SHACL_PREDICATE_NODE, SHACL_PREDICATE_PROPERTY, SHACL_PREDICATE_TARGET_CLASS } from '../constants'
+import { PREFIX_FOAF, PREFIX_RDFS, PREFIX_SHACL, PREFIX_SKOS, RDF_PREDICATE_TYPE, SHACL_OBJECT_NODE_SHAPE, SHACL_PREDICATE_NODE, SHACL_PREDICATE_PROPERTY, SHACL_PREDICATE_TARGET_CLASS } from './namespace'
 import { RdfReader, termKey } from '../rdf'
 import { ShaclNodeShape, ShaclPropertyShape } from './model'
 import { ShaclParser } from './parser'
 import { ShaclPathParser } from './path-parser'
 import { ShaclPath } from './path'
-import { RDFS_VOCAB } from './vocabulary'
+import { RDFS_VOCAB } from './namespace'
 
 export type NodeShapeTerm = N3NamedNode | N3BlankNode
 

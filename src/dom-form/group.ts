@@ -1,4 +1,4 @@
-import { PREFIX_RDFS } from '../constants'
+import { PREFIX_RDFS } from '../shacl/namespace'
 import { Config } from '../config'
 import { findObjectValueByPredicate } from '../util'
 

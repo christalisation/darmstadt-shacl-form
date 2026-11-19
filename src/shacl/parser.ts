@@ -3,7 +3,7 @@ import { RdfReader } from '../rdf'
 import { ShaclConstraint } from './constraint'
 import { ShaclNodeShape, ShaclPropertyShape, ShaclShapeMetadata, ShaclTarget } from './model'
 import { ShaclPathParser } from './path-parser'
-import { FOAF_VOCAB, RDFS_VOCAB, SH, SKOS_VOCAB } from './vocabulary'
+import { FOAF_VOCAB, RDFS_VOCAB, SH, SKOS_VOCAB } from './namespace'
 
 /**
  * Reads a SHACL shapes graph into the SHACL Semantic Model.

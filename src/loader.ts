@@ -1,5 +1,5 @@
 import { Store, Quad, NamedNode, DataFactory } from 'n3'
-import { DATA_GRAPH, DCTERMS_PREDICATE_CONFORMS_TO, OWL_PREDICATE_IMPORTS, REFERENCE_GRAPH, SHACL_PREDICATE_CLASS, SHACL_PREDICATE_TARGET_CLASS, SHAPES_GRAPH } from './constants'
+import { DATA_GRAPH, DCTERMS_PREDICATE_CONFORMS_TO, OWL_PREDICATE_IMPORTS, REFERENCE_GRAPH, SHACL_PREDICATE_CLASS, SHACL_PREDICATE_TARGET_CLASS, SHAPES_GRAPH } from './shacl/namespace'
 import { Config } from './config'
 import { isURL } from './util'
 import { ShaclShapeValidator } from './shacl'

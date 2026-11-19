@@ -1,7 +1,7 @@
 import { ShaclNode } from './node'
 import { Config } from '../config'
 import { BlankNode, DataFactory, NamedNode, Store } from 'n3'
-import { PREFIX_SHACL } from '../constants'
+import { PREFIX_SHACL } from '../shacl/namespace'
 import type { NodeShapeTerm } from '../shacl'
 
 /**
