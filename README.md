@@ -167,7 +167,7 @@ Common attributes include:
 | `data-values` / `data-values-url` | Existing RDF data graph input. |
 | `data-show-shape-sources` | Shows, under each node and field, the shape it comes from, the chain of composed shapes (`sh:and`, node-level `sh:node`) and the property's `sh:path`. For inspection and screenshots. |
 | `data-values-subject` | Existing or generated root RDF node IRI (an IRI, not a blank node label). With one compatible shape the resource is edited in place; without it, every loaded instance is listed. |
-| `data-values-namespace` | Namespace for generated NamedNode identifiers. |
+| `data-values-namespace` | Initial default namespace for generated NamedNode identifiers. The author can change it and add namespaces in the instance list. |
 | `data-show-node-ids` | Show/edit generated NamedNode IRIs in the form. |
 | `data-skip-shape-validation` | Skip SHACL-SHACL validation of the Shapes Graph. |
 | `data-collapse` | Collapse grouped or nested properties where supported. |
