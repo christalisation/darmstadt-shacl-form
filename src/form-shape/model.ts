@@ -28,7 +28,11 @@ export interface FormNodeShape {
     label: string
     description?: string
     messages: Literal[]
+    seeAlso: Term[]
+    isDefinedBy: Term[]
     targetClasses: NamedNode[]
+    /** sh:targetNode values: the nodes this shape names, which a form can create with a fixed IRI. */
+    targetNodes: Term[]
     valueConstraints: FormValueConstraints
     properties: FormPropertyShape[]
     composedNodeShapes: Term[]
@@ -40,6 +44,8 @@ export interface FormPropertyShape {
     label: string
     description?: Literal
     messages: Literal[]
+    seeAlso: Term[]
+    isDefinedBy: Term[]
     path?: ShaclPath
     writablePath?: NamedNode
     pathAlternatives?: NamedNode[]

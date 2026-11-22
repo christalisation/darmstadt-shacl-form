@@ -62,12 +62,16 @@ export class ShaclParser {
             ...this.rdf.getObjects(id, SH.message).map(term => this.requireLiteral(term, 'sh:message')),
         ]
         const order = this.readOptionalInteger(id, SH.order)
+        const documentationLinks = (predicate: Term) => this.rdf.getObjects(id, predicate)
+            .filter(term => term.termType === 'NamedNode' || term.termType === 'Literal')
 
         return {
             names,
             labels,
             descriptions,
             messages,
+            seeAlso: documentationLinks(RDFS_VOCAB.seeAlso),
+            isDefinedBy: documentationLinks(RDFS_VOCAB.isDefinedBy),
             order,
             group: this.rdf.getSingleObject(id, SH.group),
             defaultValue: this.rdf.getSingleObject(id, SH.defaultValue),

@@ -51,6 +51,9 @@ export class FormShapeCompiler {
             label: this.resolveLabel(shape) || this.fallbackLabel(shape.id),
             description: this.resolveDescription(shape)?.value,
             messages: shape.metadata.messages,
+            seeAlso: shape.metadata.seeAlso,
+            isDefinedBy: shape.metadata.isDefinedBy,
+            targetNodes: shape.targets.flatMap(target => target.kind === 'node' ? [target.node] : []),
             targetClasses: shape.targets.flatMap(target => target.kind === 'class' ? [target.class] : []),
             valueConstraints: this.compileValueConstraints(effectiveShape?.constraints || shape.constraints),
             properties,
@@ -65,6 +68,8 @@ export class FormShapeCompiler {
             label: this.resolveLabel(shape) || this.fallbackPropertyLabel(shape),
             description: this.resolveDescription(shape),
             messages: shape.metadata.messages,
+            seeAlso: shape.metadata.seeAlso,
+            isDefinedBy: shape.metadata.isDefinedBy,
             path: shape.path,
             writablePath: shape.path ? getPredicatePath(shape.path) : undefined,
             pathAlternatives: shape.path ? getAlternativePredicatePaths(shape.path) : undefined,
@@ -397,6 +402,8 @@ export class FormShapeCompiler {
                 labels: [],
                 descriptions: [],
                 messages: [],
+                seeAlso: [],
+                isDefinedBy: [],
             },
         }
     }

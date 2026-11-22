@@ -51,6 +51,8 @@ export const RDFS_VOCAB = {
     label: namedNode(`${PREFIX_RDFS}label`),
     comment: namedNode(`${PREFIX_RDFS}comment`),
     subClassOf: namedNode(`${PREFIX_RDFS}subClassOf`),
+    seeAlso: namedNode(`${PREFIX_RDFS}seeAlso`),
+    isDefinedBy: namedNode(`${PREFIX_RDFS}isDefinedBy`),
 } as const
 
 export const SH = {

@@ -765,3 +765,44 @@ describe('FormShapeCompiler', () => {
         expect(messages).toContain('Required value is missing')
     })
 })
+
+describe('documentation metadata and target nodes', () => {
+    const store = storeFromTurtle(`
+        ex:PersonShape a sh:NodeShape ;
+            sh:targetClass ex:Person ;
+            sh:targetNode ex:alice, ex:bob ;
+            rdfs:seeAlso <http://example.org/doc/person> ;
+            rdfs:isDefinedBy <http://example.org/vocab> ;
+            sh:property [
+                sh:path ex:name ;
+                sh:datatype xsd:string ;
+                rdfs:seeAlso <http://example.org/doc/name>, "https://example.org/other" ;
+                rdfs:isDefinedBy <http://example.org/vocab> ;
+            ] , [
+                sh:path ex:age ;
+                sh:datatype xsd:integer ;
+            ] .
+    `)
+
+    it('keeps rdfs:seeAlso and rdfs:isDefinedBy of a node shape', () => {
+        const shape = compilerFor(store).compile(`${EX}PersonShape`)
+        expect(shape.seeAlso.map(term => term.value)).toEqual(['http://example.org/doc/person'])
+        expect(shape.isDefinedBy.map(term => term.value)).toEqual(['http://example.org/vocab'])
+    })
+
+    it('keeps rdfs:seeAlso and rdfs:isDefinedBy of a property shape, and leaves them empty otherwise', () => {
+        const properties = compilerFor(store).compile(`${EX}PersonShape`).properties
+        const name = properties.find(property => property.writablePath?.value === `${EX}name`)!
+        const age = properties.find(property => property.writablePath?.value === `${EX}age`)!
+        expect(name.seeAlso.map(term => term.value).sort()).toEqual(['http://example.org/doc/name', 'https://example.org/other'])
+        expect(name.isDefinedBy.map(term => term.value)).toEqual(['http://example.org/vocab'])
+        expect(age.seeAlso).toEqual([])
+        expect(age.isDefinedBy).toEqual([])
+    })
+
+    it('exposes the sh:targetNode values of a node shape', () => {
+        const shape = compilerFor(store).compile(`${EX}PersonShape`)
+        expect(shape.targetNodes.map(term => term.value).sort()).toEqual([`${EX}alice`, `${EX}bob`])
+        expect(shape.targetClasses.map(term => term.value)).toEqual([`${EX}Person`])
+    })
+})

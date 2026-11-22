@@ -28,6 +28,10 @@ export interface ShaclShapeMetadata {
     labels: Literal[]
     descriptions: Literal[]
     messages: Literal[]
+    /** rdfs:seeAlso: where to read more (non-validating documentation). */
+    seeAlso: Term[]
+    /** rdfs:isDefinedBy: the document or vocabulary that defines it (non-validating documentation). */
+    isDefinedBy: Term[]
     order?: number
     group?: Term
     defaultValue?: Term
