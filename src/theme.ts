@@ -171,14 +171,15 @@ export abstract class Theme {
         const select = document.createElement('select')
         select.classList.add('default-namespace')
         select.setAttribute('aria-label', 'Default namespace of new nodes')
-        const entries = [{ prefix: 'none', namespace: '' }, ...info.namespaces]
+        // a namespace no prefix names (e.g. the one given by data-values-namespace) is shown as its IRI
+        const entries = [{ prefix: '', namespace: '' }, ...info.namespaces]
         if (!entries.some(entry => entry.namespace === info.current)) {
-            entries.push({ prefix: 'custom', namespace: info.current })
+            entries.push({ prefix: '', namespace: info.current })
         }
         for (const entry of entries) {
             const option = document.createElement('option')
             option.value = entry.namespace
-            option.innerText = entry.namespace ? `${entry.prefix}: ${entry.namespace}` : 'none (blank nodes)'
+            option.innerText = !entry.namespace ? 'none (blank nodes)' : entry.prefix ? `${entry.prefix}: ${entry.namespace}` : entry.namespace
             select.appendChild(option)
         }
         select.value = info.current
