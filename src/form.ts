@@ -105,6 +105,11 @@ export class ShaclForm extends HTMLElement {
                         .instance-label { flex: 1; overflow: hidden; text-overflow: ellipsis; }
                         .instance-references { font-size: 0.8em; opacity: 0.7; }
                         .instance-empty { opacity: 0.6; font-style: italic; }
+                        .instance-item { flex-wrap: wrap; }
+                        .delete-panel { flex: 1 0 100%; padding: 0.6rem 0.75rem; margin-top: 0.25rem; border: 1px solid #e0b4b4; border-radius: 6px; background: #fff7f7; }
+                        .delete-panel-title { font-weight: 600; margin-bottom: 0.25rem; }
+                        .delete-panel-note { font-size: 0.9em; margin-bottom: 0.25rem; }
+                        .delete-panel-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }
                     `);
                     styles.push(navigationStyleSheet);
 
@@ -447,22 +452,34 @@ export class ShaclForm extends HTMLElement {
             onDelete: (group, instance) => {
                 const resource = instancesOf(group)[instance]
                 if (resource) {
-                    this.deleteInstance(resource.id)
+                    this.showDeletePanel(resource.id)
                 }
             },
         }))
     }
 
-    private async deleteInstance(id: ResourceId) {
+    /** Shows the delete panel under the instance; nothing is deleted until a button of the panel is clicked. */
+    private showDeletePanel(id: ResourceId) {
         const engine = this.config.authoring
-        const referencing = [...new Set(engine.referencesTo(id).map(quad => quad.subject.value))]
-        const message = `Delete ${this.instanceLabel(id, id)}?` + (referencing.length
-            ? `\n\nIt is referenced by ${referencing.join(', ')}; those links will be removed.`
-            : '')
-        if (!this.confirmAction(message)) {
+        const item = [...(this.instanceListContainer?.querySelectorAll<HTMLElement>('.instance-item') || [])]
+            .find(candidate => candidate.dataset.nodeId === id.value)
+        if (!item) {
             return
         }
-        engine.deleteResource(id)
+        item.querySelector('.delete-panel')?.remove()
+        const referencedBy = [...new Set(engine.referencesTo(id).map(quad => this.instanceLabel(quad.subject, quad.subject)))]
+        const panel = this.config.theme.createDeletePanel({
+            label: this.instanceLabel(id, id),
+            referencedBy,
+            nestedCount: engine.dependentsOf(id).length,
+            onDelete: withNested => { this.deleteInstance(id, withNested).catch(error => console.warn(error)) },
+            onCancel: () => panel.remove(),
+        })
+        item.appendChild(panel)
+    }
+
+    private async deleteInstance(id: ResourceId, withNested: boolean) {
+        this.config.authoring.deleteResource(id, { cascade: withNested })
         this.refreshReusablePropertyOptions()
         this.dispatchChange(await this.validate(true))
     }

@@ -150,6 +150,26 @@ describe('RDFAuthoring delete', () => {
         expect(triples(engine)).toEqual(['o1 name "ACME"'])
     })
 
+    it('without cascade removes the node and the links to it, and releases what it owns', () => {
+        const { engine, person, address } = build()
+        const result = engine.deleteResource(person, { cascade: false })
+
+        expect(result.removed.map(r => r.value)).toEqual([`${EX}p1`])
+        expect(result.unlinked.map(q => `${q.subject.value} ${q.predicate.value}`)).toEqual([`${EX}p2 ${EX}knows`])
+        expect(engine.get(person)).toBeUndefined()
+        expect(engine.get(address)).toMatchObject({ owner: undefined })
+        // the nested resource and the unrelated ones are untouched; nothing points at the deleted node
+        expect(triples(engine)).toEqual(['a1 city "Liege"', 'o1 name "ACME"'])
+        expect(engine.store.getQuads(null, null, person, null)).toEqual([])
+    })
+
+    it('lists the nested resources a cascading deletion would take along', () => {
+        const { engine, person, address, org, friend } = build()
+        expect(engine.dependentsOf(person).map(r => r.value)).toEqual([address.value])
+        expect(engine.dependentsOf(org)).toEqual([])
+        expect(engine.dependentsOf(friend)).toEqual([])
+    })
+
     it('keeps an owned nested resource that something else refers to', () => {
         const { engine, person, address } = build()
         const other = iri('p3')

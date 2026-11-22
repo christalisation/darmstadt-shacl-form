@@ -122,22 +122,82 @@ describe('instance list', () => {
         expect(form.toRDF().getQuads(null, namedNode(`${EX}worksFor`), null, null).length).toBe(1)
 
         clickIn(form, 'Org', '.delete-instance-button')
+        await sleep(50)
+        const panel = form.shadowRoot!.querySelector('.delete-panel')!
+        expect(panel.textContent).toContain('Delete')
+        expect(panel.textContent).toContain('is referenced by')
+        // nothing is deleted until a button of the panel is clicked
+        expect(listItems(form, 'Org').length).toBe(1)
+        form.shadowRoot!.querySelector<HTMLElement>('.delete-confirm-node')!.click()
         await sleep(100)
 
-        expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('referenced by'))
         expect(listItems(form, 'Org')).toEqual([])
         expect(form.toRDF().getQuads(null, namedNode(`${EX}worksFor`), null, null)).toEqual([])
         expect(form.toRDF().getQuads(namedNode(acme.id.value), null, null, null)).toEqual([])
         expect(listItems(form, 'Person').length).toBe(1)
     })
 
-    it('keeps an instance when the deletion is not confirmed', async () => {
-        vi.mocked(window.confirm).mockReturnValue(false)
+    it('keeps an instance when the deletion is cancelled', async () => {
         const form = await renderForm(OPTIONS) as AnyForm
         await createNamed(form, 'Org', 'ACME')
         clickIn(form, 'Org', '.delete-instance-button')
-        await sleep(100)
+        await sleep(50)
+        form.shadowRoot!.querySelector<HTMLElement>('.delete-cancel')!.click()
+        await sleep(50)
+        expect(form.shadowRoot!.querySelector('.delete-panel')).toBeNull()
         expect(listItems(form, 'Org').length).toBe(1)
+    })
+
+    describe('deleting an instance that contains a nested node', () => {
+        // Alice works for a nested Org created inside her own form: the Org is owned by her.
+        async function aliceWithNestedOrg(form: AnyForm) {
+            const draft = await selectRootShape(form, 'Person')
+            await setEditorValue(draft, `${EX}name`, 'Alice')
+            const worksFor = draft.querySelectorAll<any>('shacl-property')[1]
+            worksFor.addPropertyInstance()
+            await sleep(50)
+            await setEditorValue(worksFor.querySelector('shacl-node')!, `${EX}name`, 'Nested Co')
+            await commitActiveRoot(form)
+        }
+
+        it('offers both deletions and names the nested node', async () => {
+            const form = await renderForm(OPTIONS) as AnyForm
+            await aliceWithNestedOrg(form)
+            clickIn(form, 'Person', '.delete-instance-button')
+            await sleep(50)
+            const panel = form.shadowRoot!.querySelector('.delete-panel')!
+            expect(panel.textContent).toContain('1 nested node')
+            expect(panel.querySelector('.delete-confirm-node')!.textContent).toBe('Delete node only')
+            expect(panel.querySelector('.delete-confirm-all')!.textContent).toBe('Delete node and 1 nested node')
+        })
+
+        it('"Delete node and nested nodes" removes the whole subtree', async () => {
+            const form = await renderForm(OPTIONS) as AnyForm
+            await aliceWithNestedOrg(form)
+            clickIn(form, 'Person', '.delete-instance-button')
+            await sleep(50)
+            form.shadowRoot!.querySelector<HTMLElement>('.delete-confirm-all')!.click()
+            await sleep(100)
+            expect(form.toRDF().getQuads(null, null, null, null)).toEqual([])
+        })
+
+        it('"Delete node only" keeps the nested node, unlinked, and leaves no dangling link', async () => {
+            const form = await renderForm(OPTIONS) as AnyForm
+            await aliceWithNestedOrg(form)
+            const aliceId = form.config.authoring.list({ root: true })[0].id
+            clickIn(form, 'Person', '.delete-instance-button')
+            await sleep(50)
+            form.shadowRoot!.querySelector<HTMLElement>('.delete-confirm-node')!.click()
+            await sleep(100)
+
+            expect(listItems(form, 'Person')).toEqual([])
+            const graph = form.toRDF()
+            expect(graph.getQuads(null, null, aliceId, null)).toEqual([])
+            expect(graph.getQuads(aliceId, null, null, null)).toEqual([])
+            // the nested Org is still described, but nothing points at it any more
+            expect(graph.getQuads(null, namedNode(`${EX}name`), null, null).map(quad => quad.object.value)).toEqual(['Nested Co'])
+            expect(graph.getQuads(null, namedNode(`${EX}worksFor`), null, null)).toEqual([])
+        })
     })
 
     it('lists every loaded instance when no single resource is asked for', async () => {

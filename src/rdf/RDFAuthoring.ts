@@ -58,6 +58,11 @@ export interface AllocateIdOptions {
     isTaken?: (id: ResourceId) => boolean
 }
 
+export interface DeleteOptions {
+    /** Also delete the nested resources only this resource uses. Default: true. */
+    cascade?: boolean
+}
+
 export interface DeleteResult {
     /** Resources removed from the graph, the requested one first. */
     removed: ResourceId[]
@@ -211,18 +216,26 @@ export class RDFAuthoring {
         this.notify()
     }
 
-    /** Resources and triples a deletion of this resource would remove or release; nothing is changed. */
-    referencesTo(id: ResourceId): Quad[] {
-        const doomed = this.removableWith(id)
+    /** Triples of other resources that point at this one and would be removed by a deletion; nothing is changed. */
+    referencesTo(id: ResourceId, options: DeleteOptions = {}): Quad[] {
+        const doomed = this.doomedBy(id, options)
         return this.store.getQuads(null, null, id, null).filter(quad => !doomed.has(termKey(quad.subject)))
     }
 
-    /**
-     * Deletes a resource, the nested resources only it uses, and every triple
-     * of other resources that pointed at a deleted resource.
-     */
-    deleteResource(id: ResourceId): DeleteResult {
+    /** Nested resources a cascading deletion of `id` would remove along with it (`id` itself is not included). */
+    dependentsOf(id: ResourceId): ResourceId[] {
         const doomed = this.removableWith(id)
+        return [...this.records.values()].filter(record => !record.id.equals(id) && doomed.has(termKey(record.id))).map(record => record.id)
+    }
+
+    /**
+     * Deletes a resource and every triple of other resources that pointed at a
+     * deleted resource. With `cascade` (the default) the nested resources only it
+     * uses go too. Without it they stay in the graph, released: no link dangles,
+     * but they are no longer reachable from the deleted resource.
+     */
+    deleteResource(id: ResourceId, options: DeleteOptions = {}): DeleteResult {
+        const doomed = this.doomedBy(id, options)
         const removed: ResourceId[] = [id]
         const unlinked: Quad[] = []
 
@@ -333,6 +346,10 @@ export class RDFAuthoring {
             }
         }
         return doomed
+    }
+
+    private doomedBy(id: ResourceId, options: DeleteOptions): Set<string> {
+        return options.cascade === false ? new Set([termKey(id)]) : this.removableWith(id)
     }
 
     private releaseOrDelete(id: ResourceId): void {

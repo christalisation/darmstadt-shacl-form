@@ -21,6 +21,17 @@ export interface InstanceListGroup {
     instances: { id: string, label: string, references: number }[]
 }
 
+export interface DeletePanelInfo {
+    label: string
+    /** Labels of the instances that point at the one being deleted. */
+    referencedBy: string[]
+    /** Nested nodes only this instance uses. */
+    nestedCount: number
+    /** `withNested` is true for "node and nested nodes". */
+    onDelete: (withNested: boolean) => void
+    onCancel: () => void
+}
+
 export interface InstanceListHandlers {
     onNew: (group: number) => void
     onEdit: (group: number, instance: number) => void
@@ -88,6 +99,53 @@ export abstract class Theme {
         return viewer
     }
     
+    /**
+     * Inline confirmation shown under an instance of the list before it is deleted.
+     * With nested nodes only it uses, two deletions are offered: the node alone (the
+     * nested nodes stay in the graph, unlinked) or the node and those nested nodes.
+     */
+    createDeletePanel(info: DeletePanelInfo): HTMLElement {
+        const panel = document.createElement('div')
+        panel.classList.add('delete-panel')
+
+        const title = document.createElement('div')
+        title.classList.add('delete-panel-title')
+        title.innerText = `Delete ${info.label}?`
+        panel.appendChild(title)
+
+        const notes: string[] = []
+        if (info.referencedBy.length) {
+            notes.push(`It is referenced by ${info.referencedBy.join(', ')}. Those links will be removed.`)
+        }
+        if (info.nestedCount > 0) {
+            notes.push(`It contains ${info.nestedCount} nested node${info.nestedCount > 1 ? 's' : ''} that nothing else uses. "Delete node only" keeps ${info.nestedCount > 1 ? 'them' : 'it'} in the graph, unlinked.`)
+        }
+        for (const note of notes) {
+            const line = document.createElement('div')
+            line.classList.add('delete-panel-note')
+            line.innerText = note
+            panel.appendChild(line)
+        }
+
+        const actions = document.createElement('div')
+        actions.classList.add('delete-panel-actions')
+        const button = (label: string, primary: boolean, className: string, action: () => void) => {
+            const element = this.createButton(label, primary)
+            element.classList.add(className)
+            element.addEventListener('click', event => { event.preventDefault(); action() })
+            actions.appendChild(element)
+        }
+        if (info.nestedCount > 0) {
+            button('Delete node only', false, 'delete-confirm-node', () => info.onDelete(false))
+            button(`Delete node and ${info.nestedCount} nested node${info.nestedCount > 1 ? 's' : ''}`, true, 'delete-confirm-all', () => info.onDelete(true))
+        } else {
+            button('Delete', true, 'delete-confirm-node', () => info.onDelete(false))
+        }
+        button('Cancel', false, 'delete-cancel', info.onCancel)
+        panel.appendChild(actions)
+        return panel
+    }
+
     abstract createListEditor(label: string, value: Term | null, required: boolean, listEntries: InputListEntry[], template?: ShaclPropertyTemplate): HTMLElement
     abstract createLangStringEditor(label: string, value: Term | null, required: boolean, template: ShaclPropertyTemplate): HTMLElement
     abstract createTextEditor(label: string, value: Term | null, required: boolean, template: ShaclPropertyTemplate): HTMLElement
