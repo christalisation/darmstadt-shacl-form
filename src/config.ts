@@ -3,6 +3,7 @@ import { Term } from '@rdfjs/types'
 import { ClassInstanceProvider } from './plugin'
 import { Loader } from './loader'
 import { Theme } from './theme'
+import { isURL } from './util'
 import { ShaclShapeRegistry, ShaclShapeResolver } from './shacl'
 import { FormRootSelection, FormShapeCompiler, FormShapeRegistry } from './form-shape'
 import { RDFAuthoring, UnionQuadSource } from './rdf'
@@ -58,6 +59,8 @@ export class Config {
     form: HTMLElement
     renderedNodes = new Set<string>()
     valuesGraphId: NamedNode | undefined
+    /** Namespace of the IRIs generated for new nodes. Starts as data-values-namespace; the author can change it. */
+    defaultNamespace = ''
     private _store = new Store()
 
     constructor(theme: Theme, form: HTMLElement) {
@@ -83,6 +86,7 @@ export class Config {
         })
         this.editMode = atts.view === null
         this.attributes = atts
+        this.defaultNamespace = atts.valuesNamespace
         // for backward compatibility
         if (this.attributes.valueSubject && !this.attributes.valuesSubject) {
             this.attributes.valuesSubject = this.attributes.valueSubject
@@ -99,6 +103,29 @@ export class Config {
         if (atts.valuesGraph) {
             this.valuesGraphId = DataFactory.namedNode(atts.valuesGraph)
         }
+    }
+
+    /** The namespaces known from the loaded inputs and those the author added. */
+    knownNamespaces(): { prefix: string, namespace: string }[] {
+        return Object.entries(this.prefixes)
+            .map(([prefix, value]) => ({ prefix, namespace: typeof value === 'string' ? value : (value as { value?: string }).value || '' }))
+            .filter(entry => entry.namespace)
+    }
+
+    /** Adds a namespace. Returns an error message, or undefined when it was added. */
+    addNamespace(prefix: string, iri: string): string | undefined {
+        if (!/^[A-Za-z][\w-]*$/.test(prefix)) {
+            return 'A prefix starts with a letter and contains only letters, digits, "_" or "-".'
+        }
+        if (prefix in this.prefixes) {
+            return `The prefix "${prefix}" is already used.`
+        }
+        if (!isURL(iri)) {
+            return 'Enter an absolute IRI starting with http:// or https://.'
+        }
+        // the parser stores prefixes as plain strings; n3's typings say NamedNode
+        ;(this.prefixes as Record<string, unknown>)[prefix] = iri
+        return undefined
     }
 
     static dataAttributes(): Array<string> {

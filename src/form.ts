@@ -2,11 +2,11 @@ import { ShaclNode } from './dom-form/node'
 import { NodeRegistry } from './dom-form/node-registry'
 import { Config } from './config'
 import { ClassInstanceProvider, Plugin, listPlugins, registerPlugin } from './plugin'
-import { Store, DataFactory, Quad } from 'n3'
+import { Store, DataFactory, Quad, NamedNode } from 'n3'
 import { PREFIX_SHACL, REFERENCE_GRAPH, SHAPES_GRAPH } from './shacl/namespace'
 import { Editor, Theme } from './theme'
 import { serialize } from './serialize'
-import { findLabel, removePrefixes } from './util'
+import { findLabel, prefixedName, removePrefixes } from './util'
 import type { ResourceId } from './rdf'
 import { Validator } from 'shacl-engine'
 import { RokitCollapsible } from '@ro-kit/ui-widgets'
@@ -97,7 +97,17 @@ export class ShaclForm extends HTMLElement {
                         .breadcrumb-container span.separator { margin: 0 0.5em; }
                         .commit-root-container { display: flex; justify-content: flex-end; margin: 0.25rem 0 0.75rem; }
                         .commit-root-button { align-self: flex-end; }
+                        .type-chip { align-self: flex-start; font: 0.78rem/1.4 ui-monospace, Menlo, monospace; color: #555; border: 1px solid #DDD; border-radius: 10px; padding: 0 0.55rem; margin: 0.15rem 0 0.35rem; overflow-wrap: anywhere; }
                         .shape-source { align-self: stretch; text-align: left; font: 0.72rem/1.3 ui-monospace, Menlo, monospace; color: #888; margin: 0 0 0.15rem; overflow-wrap: anywhere; }
+                        .namespace-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 1rem; }
+                        .namespace-label { font-weight: 600; }
+                        .namespace-add-row { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+                        .namespace-add-row[hidden] { display: none; }
+                        .namespace-error { color: #c62828; }
+                        .target-node-buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+                        .node-id-namespace { margin-right: 0.35rem; }
+                        .node-id-blank-toggle { margin-left: 0.5rem; white-space: nowrap; }
+                        .node-id-fixed { margin-left: 0.5rem; color: #888; font-size: 0.85em; }
                         .instance-group { margin-bottom: 1.5rem; }
                         .instance-group-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
                         .instance-items { list-style: none; padding: 0; margin: 0.5rem 0 0; }
@@ -430,8 +440,17 @@ export class ShaclForm extends HTMLElement {
         }
         const engine = this.config.authoring
         const slots = this.nodeRegistry.rootNodes
+        // nodes named by sh:targetNode are offered only for the shapes the host listed in data-shape-subject
+        const targetNodesOf = (slot: ShaclNode) => this.config.attributes.shapeSubject
+            ? (this.config.formShapes.getNodeShape(slot.shaclSubject)?.targetNodes || []).filter(node => node.termType === 'NamedNode')
+            : []
         const groups = slots.map(slot => ({
             shapeId: slot.shaclSubject.value,
+            targetNodes: targetNodesOf(slot).map(node => ({
+                iri: node.value,
+                label: prefixedName(node.value, this.config.prefixes),
+                exists: Boolean(engine.get(node as ResourceId)) || engine.store.countQuads(node, null, null, null) > 0,
+            })),
             label: this.config.shaclShapes.getLabel(slot.shaclSubject) || removePrefixes(slot.shaclSubject.value, this.config.prefixes),
             draftInProgress: slot.hasSerializableValue(),
             instances: engine.list({ root: true, shape: slot.shaclSubject }).map(resource => ({
@@ -441,8 +460,14 @@ export class ShaclForm extends HTMLElement {
             })),
         }))
         const instancesOf = (group: number) => engine.list({ root: true, shape: slots[group].shaclSubject })
-        this.instanceListContainer.replaceChildren(this.config.theme.createInstanceList(groups, {
+        const list = this.config.theme.createInstanceList(groups, {
             onNew: group => this.setActiveNode(slots[group]),
+            onCreateTargetNode: (group, target) => {
+                const node = targetNodesOf(slots[group])[target]
+                if (node) {
+                    this.setActiveNode(this.nodeRegistry.openForTarget(slots[group].shaclSubject, node as NamedNode))
+                }
+            },
             onEdit: (group, instance) => {
                 const resource = instancesOf(group)[instance]
                 if (resource) {
@@ -455,7 +480,35 @@ export class ShaclForm extends HTMLElement {
                     this.showDeletePanel(resource.id)
                 }
             },
-        }))
+        })
+        if (!this.config.editMode) {
+            this.instanceListContainer.replaceChildren(list)
+            return
+        }
+        const bar = this.config.theme.createNamespaceBar({
+            namespaces: this.config.knownNamespaces(),
+            current: this.config.defaultNamespace,
+            onSelect: namespace => this.setDefaultNamespace(namespace),
+            onAdd: (prefix, iri) => {
+                const error = this.config.addNamespace(prefix, iri)
+                if (!error) {
+                    this.setDefaultNamespace(iri)
+                }
+                return error
+            },
+        })
+        this.instanceListContainer.replaceChildren(bar, list)
+    }
+
+    /** New nodes get this namespace; the empty drafts waiting in their slots are rebuilt to pick it up. */
+    private setDefaultNamespace(namespace: string) {
+        this.config.defaultNamespace = namespace
+        for (const slot of [...this.nodeRegistry.rootNodes]) {
+            if (!slot.hasSerializableValue()) {
+                this.nodeRegistry.replaceRootNode(slot)
+            }
+        }
+        this.renderInstanceList()
     }
 
     /** Shows the delete panel under the instance; nothing is deleted until a button of the panel is clicked. */

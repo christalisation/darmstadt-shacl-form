@@ -89,6 +89,12 @@ export class NodeRegistry {
     private bindLoadedRoots(rootSubjects: NodeShapeTerm[]): void {
         const engine = this.config.authoring
         for (const shape of rootSubjects) {
+            for (const node of this.config.formShapes.getNodeShape(shape)?.targetNodes || []) {
+                // a node the shape names is the instance of that shape, when the data describes it
+                if (node.termType === 'NamedNode' && !engine.get(node as ResourceId)?.shape && engine.store.countQuads(node, null, null, null) > 0) {
+                    engine.bind(node as ResourceId, shape, { root: true })
+                }
+            }
             for (const clazz of this.config.formShapes.getNodeShape(shape)?.targetClasses || []) {
                 for (const subject of engine.store.getSubjects(RDF_PREDICATE_TYPE, clazz, null)) {
                     if ((subject.termType !== 'NamedNode' && subject.termType !== 'BlankNode') || engine.get(subject as ResourceId)?.shape) {
@@ -110,6 +116,11 @@ export class NodeRegistry {
         const node = new ShaclNode(shape, this, resource.id, undefined, undefined, this.config.shaclShapes.getLabel(shape) || shape.value)
         this.bindDraft(node)
         return node
+    }
+
+    /** Opens a draft for a node a shape names with sh:targetNode: its IRI is fixed and cannot be edited. */
+    public openForTarget(shape: NodeShapeTerm, iri: NamedNode): ShaclNode {
+        return new ShaclNode(shape, this, iri, undefined, undefined, this.config.shaclShapes.getLabel(shape) || shape.value, false, true)
     }
 
     /** True for a draft that edits a saved instance (as opposed to the draft slot of a shape). */
@@ -191,13 +202,19 @@ export class NodeRegistry {
     }
 
     public createNodeId(shapeSubject: NodeShapeTerm, nodeKind?: NamedNode): NamedNode | BlankNode {
+        const namespace = this.config.defaultNamespace
         const iri = nodeKind?.value === `${PREFIX_SHACL}IRI` ||
-            (nodeKind?.value === `${PREFIX_SHACL}BlankNodeOrIRI` && Boolean(this.config.attributes.valuesNamespace)) ||
-            (nodeKind === undefined && Boolean(this.config.attributes.valuesNamespace))
+            (nodeKind?.value === `${PREFIX_SHACL}BlankNodeOrIRI` && Boolean(namespace)) ||
+            (nodeKind === undefined && Boolean(namespace))
+        return this.allocateNodeId(shapeSubject, iri)
+    }
+
+    /** A fresh identifier of the requested kind, under the default namespace for an IRI. */
+    public allocateNodeId(shapeSubject: NodeShapeTerm, iri: boolean): NamedNode | BlankNode {
         const label = this.config.formShapes.getNodeShape(shapeSubject)?.label || shapeSubject.value
         return this.config.authoring.allocateId(label, {
             iri,
-            namespace: this.config.attributes.valuesNamespace || undefined,
+            namespace: this.config.defaultNamespace || undefined,
             // ids of the draft, and anything shapes or reference data already describe
             isTaken: id => this.allNodesById.has(id.id) || this.config.lookup.countQuads(id, null, null, null) > 0,
         })

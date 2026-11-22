@@ -7,7 +7,7 @@ import { ShaclProperty } from './property'
 import { createShaclGroup } from './group'
 import { createShaclOrConstraint, resolveShaclOrConstraintOnNode } from './constraints'
 import { Config } from '../config'
-import { localName } from '../util'
+import { localName, prefixedName } from '../util'
 import { pathToString } from '../shacl'
 import { termKey } from '../rdf'
 import { NodeRegistry } from './node-registry'
@@ -31,11 +31,14 @@ export class ShaclNode extends HTMLElement {
     private unrepresented: Quad[] = []
     config: Config
     linked: boolean
+    /** The IRI is fixed (a node named by sh:targetNode): no editing, no blank-node toggle. */
+    locked: boolean
+    private allowedNodeKind: NamedNode | undefined
     nodeRegistry: NodeRegistry
     /** Historical alias for code that still reaches into rendered nodes. */
     nodeCollection: NodeRegistry
 
-    constructor(shaclSubject: NamedNode | BlankNode, nodeRegistry: NodeRegistry, valueSubject: NamedNode | BlankNode | undefined, parent?: ShaclNode, nodeKind?: NamedNode, label?: string, linked?: boolean) {
+    constructor(shaclSubject: NamedNode | BlankNode, nodeRegistry: NodeRegistry, valueSubject: NamedNode | BlankNode | undefined, parent?: ShaclNode, nodeKind?: NamedNode, label?: string, linked?: boolean, locked?: boolean) {
         super()
 
         this.parent = parent
@@ -45,7 +48,9 @@ export class ShaclNode extends HTMLElement {
         this.config = this.nodeRegistry.config
         this.shaclSubject = shaclSubject
         this.linked = linked || false
+        this.locked = locked || false
         const formShape = this.config.formShapes.getNodeShape(shaclSubject)
+        this.allowedNodeKind = nodeKind ?? (formShape?.valueConstraints.nodeKind as NamedNode | undefined)
         let nodeId: NamedNode | BlankNode | undefined = valueSubject
         if (!nodeId) {
             // if no value subject given, create a stable readable id based on
@@ -93,6 +98,9 @@ export class ShaclNode extends HTMLElement {
             }
             this.targetClasses = formShape?.targetClasses as NamedNode[] || []
             this.targetClass = this.targetClasses[0]
+            if (formShape) {
+                this.appendChild(this.createTypeCaption())
+            }
 
             if (formShape) {
                 for (const propertyShape of formShape.properties) {
@@ -380,6 +388,15 @@ export class ShaclNode extends HTMLElement {
         return `from ${chain} · ${name}path ${paths}`
     }
 
+    /** The rdf:type classes this node will get, so that the author sees what is being created. */
+    private createTypeCaption(): HTMLElement {
+        const classes = this.getRdfTypeClasses().map(clazz => prefixedName(clazz.value, this.config.prefixes))
+        const caption = document.createElement('div')
+        caption.classList.add('type-chip')
+        caption.innerText = classes.length ? `rdf:type ${classes.join(', ')}` : 'no rdf:type'
+        return caption
+    }
+
     private createShapeSourceCaption(text: string): HTMLElement {
         const caption = document.createElement('div')
         caption.classList.add('shape-source')
@@ -387,51 +404,140 @@ export class ShaclNode extends HTMLElement {
         return caption
     }
 
+    /** Which kinds of identifier sh:nodeKind allows. */
+    private allowedIdKinds(): 'iri' | 'blank' | 'both' {
+        const kind = this.allowedNodeKind?.value
+        if (kind === `${PREFIX_SHACL}IRI`) {
+            return 'iri'
+        }
+        return kind === `${PREFIX_SHACL}BlankNode` ? 'blank' : 'both'
+    }
+
+    private refreshNodeIdDisplay(): void {
+        this.querySelector(':scope > .node-id-display')?.replaceWith(this.createNodeIdDisplay())
+    }
+
     private createNodeIdDisplay(): HTMLElement {
         const wrapper = document.createElement('div')
         wrapper.classList.add('node-id-display')
+        const isBlank = this.nodeId.termType === 'BlankNode'
 
-        if (this.nodeId.termType === 'BlankNode') {
+        if (!this.config.editMode || this.linked || this.locked) {
+            wrapper.appendChild(this.createNodeIdLabel(isBlank ? 'Blank node:' : 'IRI:'))
+            wrapper.appendChild(this.createNodeIdValue(isBlank ? this.nodeId.id : this.nodeId.value))
+            if (this.locked) {
+                const fixed = document.createElement('span')
+                fixed.classList.add('node-id-fixed')
+                fixed.innerText = '(fixed by sh:targetNode)'
+                wrapper.appendChild(fixed)
+            }
+            return wrapper
+        }
+
+        if (isBlank) {
             wrapper.appendChild(this.createNodeIdLabel('Blank node:'))
             wrapper.appendChild(this.createNodeIdValue(this.nodeId.id))
-            return wrapper
-        }
-
-        if (!this.config.editMode || this.linked) {
-            wrapper.appendChild(this.createNodeIdLabel('IRI:'))
-            wrapper.appendChild(this.createNodeIdValue(this.nodeId.id))
-            return wrapper
-        }
-
-        const label = document.createElement('label')
-        label.classList.add('node-id-label')
-        label.innerText = 'IRI:'
-        const input = document.createElement('input')
-        input.classList.add('node-id-editor')
-        input.setAttribute('aria-label', 'RDF node IRI')
-        input.value = this.nodeId.value
-        input.addEventListener('change', () => {
-            const value = input.value.trim()
-            const currentValue = this.nodeId.value
-            if (!this.isValidIri(value)) {
-                input.setCustomValidity('Enter a valid absolute IRI.')
-                input.reportValidity()
-                input.value = currentValue
-                return
-            }
-            const nodeId = DataFactory.namedNode(value)
-            if (!this.nodeRegistry.updateNodeId(this, nodeId)) {
-                input.setCustomValidity('This IRI is already used in the form or loaded graph.')
-                input.reportValidity()
-                input.value = currentValue
-                return
-            }
-            input.setCustomValidity('')
+        } else {
+            const label = document.createElement('label')
+            label.classList.add('node-id-label')
+            label.innerText = 'IRI:'
+            const input = document.createElement('input')
+            input.classList.add('node-id-editor')
+            input.setAttribute('aria-label', 'RDF node IRI')
             input.value = this.nodeId.value
-        })
-        wrapper.appendChild(label)
-        wrapper.appendChild(input)
+            const select = this.createNamespaceSelect(input)
+            input.addEventListener('change', () => {
+                const value = input.value.trim()
+                const currentValue = this.nodeId.value
+                if (!this.isValidIri(value)) {
+                    input.setCustomValidity('Enter a valid absolute IRI.')
+                    input.reportValidity()
+                    input.value = currentValue
+                } else if (!this.nodeRegistry.updateNodeId(this, DataFactory.namedNode(value))) {
+                    input.setCustomValidity('This IRI is already used in the form or loaded graph.')
+                    input.reportValidity()
+                    input.value = currentValue
+                } else {
+                    input.setCustomValidity('')
+                    input.value = this.nodeId.value
+                }
+                select.sync()
+            })
+            wrapper.appendChild(label)
+            wrapper.appendChild(select.element)
+            wrapper.appendChild(input)
+        }
+
+        if (this.allowedIdKinds() === 'both') {
+            wrapper.appendChild(this.createBlankNodeToggle(isBlank))
+        }
         return wrapper
+    }
+
+    /** Checkbox that switches the node between an IRI and a blank node. */
+    private createBlankNodeToggle(isBlank: boolean): HTMLElement {
+        const label = document.createElement('label')
+        label.classList.add('node-id-blank-toggle')
+        const checkbox = document.createElement('input')
+        checkbox.type = 'checkbox'
+        checkbox.classList.add('node-id-blank')
+        checkbox.checked = isBlank
+        checkbox.addEventListener('change', () => {
+            const toBlank = checkbox.checked
+            const nodeId = this.nodeRegistry.allocateNodeId(this.shaclSubject, !toBlank)
+            if (this.nodeRegistry.updateNodeId(this, nodeId)) {
+                this.refreshNodeIdDisplay()
+            } else {
+                checkbox.checked = !toBlank
+            }
+        })
+        label.appendChild(checkbox)
+        label.appendChild(document.createTextNode(' Blank node'))
+        return label
+    }
+
+    /** Select that rewrites the namespace part of the IRI in `input`; `sync` follows the IRI after any change. */
+    private createNamespaceSelect(input: HTMLInputElement): { element: HTMLSelectElement, sync: () => void } {
+        const select = document.createElement('select')
+        select.classList.add('node-id-namespace')
+        select.setAttribute('aria-label', 'Namespace of the IRI')
+        const known = this.config.knownNamespaces()
+        if (this.config.defaultNamespace && !known.some(entry => entry.namespace === this.config.defaultNamespace)) {
+            known.push({ prefix: 'default', namespace: this.config.defaultNamespace })
+        }
+        const other = document.createElement('option')
+        other.value = ''
+        other.innerText = 'other'
+        select.appendChild(other)
+        for (const entry of known) {
+            const option = document.createElement('option')
+            option.value = entry.namespace
+            option.innerText = `${entry.prefix}:`
+            option.title = entry.namespace
+            select.appendChild(option)
+        }
+        // the longest namespace the IRI starts with
+        const namespaceOf = (iri: string) => known
+            .map(entry => entry.namespace)
+            .filter(namespace => iri.startsWith(namespace))
+            .sort((a, b) => b.length - a.length)[0] || ''
+        let current = namespaceOf(this.nodeId.value)
+        select.value = current
+        select.addEventListener('change', () => {
+            if (!current) {
+                select.value = ''
+                return
+            }
+            input.value = select.value + this.nodeId.value.slice(current.length)
+            input.dispatchEvent(new Event('change'))
+        })
+        return {
+            element: select,
+            sync: () => {
+                current = namespaceOf(this.nodeId.value)
+                select.value = current
+            },
+        }
     }
 
     private createNodeIdLabel(text: string): HTMLElement {

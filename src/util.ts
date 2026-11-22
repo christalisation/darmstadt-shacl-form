@@ -65,6 +65,18 @@ export function createInputListEntries(subjects: Term[], source: QuadSource, lan
     return entries
 }
 
+/** An IRI as prefix:local when a known namespace matches (the longest one), else its last segment. */
+export function prefixedName(iri: string, prefixes: Prefixes): string {
+    let best: { prefix: string, namespace: string } | undefined
+    for (const [prefix, value] of Object.entries(prefixes)) {
+        const namespace = typeof value === 'string' ? value : (value as { value?: string }).value
+        if (namespace && iri.startsWith(namespace) && iri.length > namespace.length && (!best || namespace.length > best.namespace.length)) {
+            best = { prefix, namespace }
+        }
+    }
+    return best ? `${best.prefix}:${iri.slice(best.namespace.length)}` : localName(iri)
+}
+
 /** The last segment of an IRI: what follows the final / or #. */
 export function localName(iri: string): string {
     return iri.split(/[\/#]/).filter(Boolean).pop() || iri

@@ -19,6 +19,8 @@ export interface InstanceListGroup {
     /** A new, unsaved instance of this shape is waiting in the form. */
     draftInProgress: boolean
     instances: { id: string, label: string, references: number }[]
+    /** Nodes the shape names with sh:targetNode: each is created with its fixed IRI, once. */
+    targetNodes?: { iri: string, label: string, exists: boolean }[]
 }
 
 export interface DeletePanelInfo {
@@ -32,8 +34,18 @@ export interface DeletePanelInfo {
     onCancel: () => void
 }
 
+export interface NamespaceBarInfo {
+    namespaces: { prefix: string, namespace: string }[]
+    /** The current default namespace ('' for none). */
+    current: string
+    onSelect: (namespace: string) => void
+    /** Returns an error message, or undefined when the namespace was added. */
+    onAdd: (prefix: string, iri: string) => string | undefined
+}
+
 export interface InstanceListHandlers {
     onNew: (group: number) => void
+    onCreateTargetNode: (group: number, targetNode: number) => void
     onEdit: (group: number, instance: number) => void
     onDelete: (group: number, instance: number) => void
 }
@@ -146,6 +158,61 @@ export abstract class Theme {
         return panel
     }
 
+    /** The namespace new nodes are created under, with a way to add a namespace. */
+    createNamespaceBar(info: NamespaceBarInfo): HTMLElement {
+        const bar = document.createElement('div')
+        bar.classList.add('namespace-bar')
+
+        const label = document.createElement('label')
+        label.classList.add('namespace-label')
+        label.innerText = 'Default namespace'
+        bar.appendChild(label)
+
+        const select = document.createElement('select')
+        select.classList.add('default-namespace')
+        select.setAttribute('aria-label', 'Default namespace of new nodes')
+        const entries = [{ prefix: 'none', namespace: '' }, ...info.namespaces]
+        if (!entries.some(entry => entry.namespace === info.current)) {
+            entries.push({ prefix: 'custom', namespace: info.current })
+        }
+        for (const entry of entries) {
+            const option = document.createElement('option')
+            option.value = entry.namespace
+            option.innerText = entry.namespace ? `${entry.prefix}: ${entry.namespace}` : 'none (blank nodes)'
+            select.appendChild(option)
+        }
+        select.value = info.current
+        select.addEventListener('change', () => info.onSelect(select.value))
+        bar.appendChild(select)
+
+        const row = document.createElement('div')
+        row.classList.add('namespace-add-row')
+        row.hidden = true
+        const prefix = document.createElement('input')
+        prefix.classList.add('namespace-prefix')
+        prefix.placeholder = 'prefix'
+        prefix.setAttribute('aria-label', 'Prefix of the new namespace')
+        const iri = document.createElement('input')
+        iri.classList.add('namespace-iri')
+        iri.placeholder = 'http://example.org/ns/'
+        iri.setAttribute('aria-label', 'IRI of the new namespace')
+        const error = document.createElement('span')
+        error.classList.add('namespace-error')
+        const confirm = this.createButton('Add', true)
+        confirm.classList.add('add-namespace-confirm')
+        confirm.addEventListener('click', event => {
+            event.preventDefault()
+            error.innerText = info.onAdd(prefix.value.trim(), iri.value.trim()) || ''
+        })
+        row.append(prefix, iri, confirm, error)
+
+        const toggle = this.createButton('Add namespace', false)
+        toggle.classList.add('add-namespace-toggle')
+        toggle.addEventListener('click', event => { event.preventDefault(); row.hidden = !row.hidden })
+        bar.append(toggle, row)
+        return bar
+    }
+
     abstract createListEditor(label: string, value: Term | null, required: boolean, listEntries: InputListEntry[], template?: ShaclPropertyTemplate): HTMLElement
     abstract createLangStringEditor(label: string, value: Term | null, required: boolean, template: ShaclPropertyTemplate): HTMLElement
     abstract createTextEditor(label: string, value: Term | null, required: boolean, template: ShaclPropertyTemplate): HTMLElement
@@ -173,10 +240,26 @@ export abstract class Theme {
             const title = document.createElement('h3')
             title.innerText = group.label
             header.appendChild(title)
-            const newButton = this.createButton(group.draftInProgress ? `Continue ${group.label}` : `＋ New ${group.label}`, true)
-            newButton.classList.add('new-instance-button')
-            newButton.addEventListener('click', event => { event.preventDefault(); handlers.onNew(groupIndex) })
-            header.appendChild(newButton)
+            if (group.targetNodes?.length) {
+                const buttons = document.createElement('div')
+                buttons.classList.add('target-node-buttons')
+                group.targetNodes.forEach((target, targetIndex) => {
+                    const create = this.createButton(`＋ Create ${target.label}`, true)
+                    create.classList.add('create-target-node-button')
+                    create.title = target.exists ? `${target.iri} already exists` : `Create ${target.iri}`
+                    if (target.exists) {
+                        create.setAttribute('disabled', '')
+                    }
+                    create.addEventListener('click', event => { event.preventDefault(); handlers.onCreateTargetNode(groupIndex, targetIndex) })
+                    buttons.appendChild(create)
+                })
+                header.appendChild(buttons)
+            } else {
+                const newButton = this.createButton(group.draftInProgress ? `Continue ${group.label}` : `＋ New ${group.label}`, true)
+                newButton.classList.add('new-instance-button')
+                newButton.addEventListener('click', event => { event.preventDefault(); handlers.onNew(groupIndex) })
+                header.appendChild(newButton)
+            }
             section.appendChild(header)
 
             const list = document.createElement('ul')
