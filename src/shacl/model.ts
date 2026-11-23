@@ -50,3 +50,23 @@ export type ShaclTarget =
     | { kind: 'node', node: Term }
     | { kind: 'subjectsOf', predicate: NamedNode }
     | { kind: 'objectsOf', predicate: NamedNode }
+
+/**
+ * A property shape plus the node shapes through which it became effective.
+ *
+ * Provenance is retained so distinct PropertyShapes on the same path are not
+ * collapsed unless they have the same semantic source identity.
+ */
+export interface ResolvedShaclPropertyShape {
+    property: ShaclPropertyShape
+    sourceShapes: Term[]
+}
+
+/** A node shape with the structure it gains from sh:and and node-level sh:node composition. */
+export interface ResolvedShaclNodeShape {
+    shape: ShaclNodeShape
+    properties: ResolvedShaclPropertyShape[]
+    composedNodeShapes: Term[]
+    constraints: ShaclConstraint[]
+    logicalConstraints: ShaclConstraint[]
+}

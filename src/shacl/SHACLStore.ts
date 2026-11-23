@@ -1,12 +1,14 @@
 import { BlankNode as N3BlankNode, NamedNode as N3NamedNode, Quad, Store, Term as N3Term } from 'n3'
-import { NamedNode, Term } from '@rdfjs/types'
-import { PREFIX_FOAF, PREFIX_RDF, PREFIX_RDFS, PREFIX_SHACL, PREFIX_SKOS, RDF_PREDICATE_TYPE, SHACL_OBJECT_NODE_SHAPE, SHACL_PREDICATE_NODE, SHACL_PREDICATE_PROPERTY, SHACL_PREDICATE_TARGET_CLASS } from './namespace'
-import { RdfReader, termKey } from '../rdf'
-import { ShaclNodeShape, ShaclPropertyShape } from './model'
-import { ShaclParser } from './parser'
-import { ShaclPathParser } from './path-parser'
+import { Literal, NamedNode, Term } from '@rdfjs/types'
+import {
+    FOAF_VOCAB, OWL_PREDICATE_IMPORTS, PREFIX_FOAF, PREFIX_RDF, PREFIX_RDFS, PREFIX_SHACL, PREFIX_SKOS, PRESENTATION_VOCAB,
+    RDFS_VOCAB, RDF_PREDICATE_TYPE, RDF_VOCAB, SH, SHACL_OBJECT_NODE_SHAPE, SHACL_PREDICATE_NODE, SHACL_PREDICATE_PROPERTY,
+    SHACL_PREDICATE_TARGET_CLASS, SKOS_VOCAB,
+} from './namespace'
+import { termKey } from '../rdf'
+import { ResolvedShaclNodeShape, ResolvedShaclPropertyShape, ShaclNodeShape, ShaclPropertyShape, ShaclShapeMetadata, ShaclTarget } from './model'
+import { ShaclConstraint } from './constraint'
 import { ShaclPath } from './path'
-import { RDFS_VOCAB } from './namespace'
 
 export type NodeShapeTerm = N3NamedNode | N3BlankNode
 
@@ -40,17 +42,6 @@ export class SHACLStore extends Store {
     override removeQuad(...args: Parameters<Store['removeQuad']>): ReturnType<Store['removeQuad']> {
         this.dropDerivedData()
         return super.removeQuad(...args)
-    }
-
-    // Transitional (removed when the parsers are folded into this class): the readers are
-    // created on demand, because a field holding an object that points back to the store
-    // makes the store a circular structure (JSON.stringify of a validation report fails).
-    private get pathParser(): ShaclPathParser {
-        return new ShaclPathParser(new RdfReader(this))
-    }
-
-    private get parser(): ShaclParser {
-        return new ShaclParser(new RdfReader(this), this.pathParser)
     }
 
     private dropDerivedData(): void {
@@ -121,7 +112,7 @@ export class SHACLStore extends Store {
             return undefined
         }
         try {
-            return this.pathParser.parse(pathTerm)
+            return this.parsePath(pathTerm)
         } catch (error) {
             console.warn(error)
             return undefined
@@ -222,13 +213,9 @@ export class SHACLStore extends Store {
             return cached
         }
 
-        const parsed = this.parser.parseNodeShape(id)
+        const parsed = this.parseNodeShape(id)
         this.nodeShapes.set(key, parsed)
         return parsed
-    }
-
-    parseNodeShape(id: Term): ShaclNodeShape {
-        return this.parser.parseNodeShape(id)
     }
 
     getPropertyShape(id: Term): ShaclPropertyShape | undefined {
@@ -239,7 +226,7 @@ export class SHACLStore extends Store {
         }
 
         try {
-            const parsed = this.parser.parsePropertyShapeIfPresent(id)
+            const parsed = this.parsePropertyShapeIfPresent(id)
             if (parsed) {
                 this.propertyShapes.set(key, parsed)
             }
@@ -250,11 +237,429 @@ export class SHACLStore extends Store {
         }
     }
 
+    /**
+     * Reads a node shape from the graph, without any cache. This is interpretation
+     * only: which shapes are roots, which controls render and how data is authored
+     * are decided elsewhere (`FormGenerator`).
+     */
+    parseNodeShape(id: Term): ShaclNodeShape {
+        return {
+            id,
+            targets: this.parseTargets(id),
+            propertyShapes: this.objectsOf(id, SH.property).map(property => this.parsePropertyShape(property)),
+            constraints: this.parseConstraints(id),
+            metadata: this.parseMetadata(id),
+        }
+    }
+
     parsePropertyShape(id: Term): ShaclPropertyShape {
-        return this.parser.parsePropertyShape(id)
+        const pathTerm = this.singleObject(id, SH.path)
+        return {
+            id,
+            path: pathTerm ? this.parsePath(pathTerm) : undefined,
+            constraints: this.parseConstraints(id),
+            metadata: this.parseMetadata(id),
+        }
+    }
+
+    private parsePropertyShapeIfPresent(id: Term): ShaclPropertyShape | undefined {
+        return this.singleObject(id, SH.path)
+            ? this.parsePropertyShape(id)
+            : undefined
+    }
+
+    private parseMetadata(id: Term): ShaclShapeMetadata {
+        const names = [
+            ...this.objectsOf(id, SH.name).map(term => this.requireLiteral(term, 'sh:name')),
+        ]
+        const labels = [
+            ...this.objectsOf(id, SKOS_VOCAB.prefLabel).map(term => this.requireLiteral(term, 'skos:prefLabel')),
+            ...this.objectsOf(id, RDFS_VOCAB.label).map(term => this.requireLiteral(term, 'rdfs:label')),
+            ...this.objectsOf(id, FOAF_VOCAB.name).map(term => this.requireLiteral(term, 'foaf:name')),
+        ]
+        const descriptions = [
+            ...this.objectsOf(id, SH.description).map(term => this.requireLiteral(term, 'sh:description')),
+            ...this.objectsOf(id, RDFS_VOCAB.comment).map(term => this.requireLiteral(term, 'rdfs:comment')),
+        ]
+        // sh:message is validation-message metadata, not normal help text.
+        const messages = [
+            ...this.objectsOf(id, SH.message).map(term => this.requireLiteral(term, 'sh:message')),
+        ]
+        const order = this.readOptionalInteger(id, SH.order)
+        const documentationLinks = (predicate: Term) => this.objectsOf(id, predicate)
+            .filter(term => term.termType === 'NamedNode' || term.termType === 'Literal')
+
+        return {
+            names,
+            labels,
+            descriptions,
+            messages,
+            seeAlso: documentationLinks(RDFS_VOCAB.seeAlso),
+            isDefinedBy: documentationLinks(RDFS_VOCAB.isDefinedBy),
+            order,
+            group: this.singleObject(id, SH.group),
+            defaultValue: this.singleObject(id, SH.defaultValue),
+            singleLine: this.readPresentationFlag(id, PRESENTATION_VOCAB.singleLine),
+            readonly: this.readPresentationFlag(id, PRESENTATION_VOCAB.readonly),
+            cssClass: this.objectsOf(id, PRESENTATION_VOCAB.styleClass).map(term => term.value).pop(),
+            owlImports: this.objectsOf(id, OWL_PREDICATE_IMPORTS).filter((term): term is NamedNode => term.termType === 'NamedNode'),
+        }
+    }
+
+    private parseTargets(id: Term): ShaclTarget[] {
+        const targets: ShaclTarget[] = []
+        for (const value of this.objectsOf(id, SH.targetClass)) {
+            targets.push({ kind: 'class', class: this.requireNamedNode(value, 'sh:targetClass') })
+        }
+        for (const value of this.objectsOf(id, SH.targetNode)) {
+            targets.push({ kind: 'node', node: value })
+        }
+        for (const value of this.objectsOf(id, SH.targetSubjectsOf)) {
+            targets.push({ kind: 'subjectsOf', predicate: this.requireNamedNode(value, 'sh:targetSubjectsOf') })
+        }
+        for (const value of this.objectsOf(id, SH.targetObjectsOf)) {
+            targets.push({ kind: 'objectsOf', predicate: this.requireNamedNode(value, 'sh:targetObjectsOf') })
+        }
+        return targets
+    }
+
+    private parseConstraints(id: Term): ShaclConstraint[] {
+        const constraints: ShaclConstraint[] = []
+        const datatype = this.singleObject(id, SH.datatype)
+        if (datatype) constraints.push({ kind: 'datatype', datatype: this.requireNamedNode(datatype, 'sh:datatype') })
+
+        const nodeKind = this.singleObject(id, SH.nodeKind)
+        if (nodeKind) constraints.push({ kind: 'nodeKind', nodeKind: this.requireNamedNode(nodeKind, 'sh:nodeKind') })
+
+        const classConstraint = this.singleObject(id, SH.class)
+        if (classConstraint) constraints.push({ kind: 'class', class: this.requireNamedNode(classConstraint, 'sh:class') })
+
+        // sh:node, sh:not, sh:and, sh:or and sh:xone may each have several
+        // values on one shape; every value is an independent constraint.
+        for (const node of this.objectsOf(id, SH.node)) {
+            constraints.push({ kind: 'node', shape: node })
+        }
+
+        this.pushIntegerConstraint(constraints, id, SH.minCount, 'minCount')
+        this.pushIntegerConstraint(constraints, id, SH.maxCount, 'maxCount')
+        this.pushLiteralConstraint(constraints, id, SH.minExclusive, 'minExclusive')
+        this.pushLiteralConstraint(constraints, id, SH.minInclusive, 'minInclusive')
+        this.pushLiteralConstraint(constraints, id, SH.maxExclusive, 'maxExclusive')
+        this.pushLiteralConstraint(constraints, id, SH.maxInclusive, 'maxInclusive')
+        this.pushIntegerConstraint(constraints, id, SH.minLength, 'minLength')
+        this.pushIntegerConstraint(constraints, id, SH.maxLength, 'maxLength')
+
+        const pattern = this.singleObject(id, SH.pattern)
+        if (pattern) {
+            const flags = this.singleLiteral(id, SH.flags)?.value
+            constraints.push({ kind: 'pattern', pattern: this.requireLiteral(pattern, 'sh:pattern').value, flags })
+        }
+
+        const languageIn = this.singleObject(id, SH.languageIn)
+        if (languageIn) {
+            constraints.push({
+                kind: 'languageIn',
+                languages: this.getList(languageIn).map(term => this.requireLiteral(term, 'sh:languageIn member').value),
+            })
+        }
+
+        const uniqueLang = this.singleObject(id, SH.uniqueLang)
+        if (uniqueLang) constraints.push({ kind: 'uniqueLang', value: this.parseBoolean(uniqueLang, 'sh:uniqueLang') })
+
+        const shIn = this.singleObject(id, SH.in)
+        if (shIn) constraints.push({ kind: 'in', values: this.getList(shIn) })
+
+        for (const value of this.objectsOf(id, SH.hasValue)) {
+            constraints.push({ kind: 'hasValue', value })
+        }
+
+        this.pushPropertyPairConstraint(constraints, id, SH.equals, 'equals')
+        this.pushPropertyPairConstraint(constraints, id, SH.disjoint, 'disjoint')
+        this.pushPropertyPairConstraint(constraints, id, SH.lessThan, 'lessThan')
+        this.pushPropertyPairConstraint(constraints, id, SH.lessThanOrEquals, 'lessThanOrEquals')
+
+        for (const not of this.objectsOf(id, SH.not)) {
+            constraints.push({ kind: 'not', shape: not })
+        }
+
+        this.pushShapeListConstraint(constraints, id, SH.and, 'and')
+        this.pushShapeListConstraint(constraints, id, SH.or, 'or')
+        this.pushShapeListConstraint(constraints, id, SH.xone, 'xone')
+
+        const qualifiedShape = this.singleObject(id, SH.qualifiedValueShape)
+        if (qualifiedShape) {
+            constraints.push({
+                kind: 'qualifiedValueShape',
+                shape: qualifiedShape,
+                minCount: this.readOptionalInteger(id, SH.qualifiedMinCount),
+                maxCount: this.readOptionalInteger(id, SH.qualifiedMaxCount),
+                disjoint: this.readOptionalBoolean(id, SH.qualifiedValueShapesDisjoint),
+            })
+        }
+
+        const closed = this.singleObject(id, SH.closed)
+        if (closed) {
+            const ignoredHead = this.singleObject(id, SH.ignoredProperties)
+            const ignoredProperties = ignoredHead
+                ? this.getList(ignoredHead).map(term => this.requireNamedNode(term, 'sh:ignoredProperties member'))
+                : []
+            constraints.push({ kind: 'closed', value: this.parseBoolean(closed, 'sh:closed'), ignoredProperties })
+        }
+
+        return constraints
+    }
+
+    private pushIntegerConstraint(constraints: ShaclConstraint[], id: Term, predicate: NamedNode, kind: 'minCount' | 'maxCount' | 'minLength' | 'maxLength'): void {
+        const value = this.readOptionalInteger(id, predicate)
+        if (value !== undefined) {
+            constraints.push({ kind, value } as ShaclConstraint)
+        }
+    }
+
+    private pushLiteralConstraint(constraints: ShaclConstraint[], id: Term, predicate: NamedNode, kind: 'minExclusive' | 'minInclusive' | 'maxExclusive' | 'maxInclusive'): void {
+        const term = this.singleObject(id, predicate)
+        if (term) {
+            constraints.push({ kind, value: this.requireLiteral(term, `sh:${kind}`) } as ShaclConstraint)
+        }
+    }
+
+    private pushPropertyPairConstraint(constraints: ShaclConstraint[], id: Term, predicate: NamedNode, kind: 'equals' | 'disjoint' | 'lessThan' | 'lessThanOrEquals'): void {
+        for (const term of this.objectsOf(id, predicate)) {
+            constraints.push({ kind, property: this.requireNamedNode(term, `sh:${kind}`) } as ShaclConstraint)
+        }
+    }
+
+    private pushShapeListConstraint(constraints: ShaclConstraint[], id: Term, predicate: NamedNode, kind: 'and' | 'or' | 'xone'): void {
+        for (const head of this.objectsOf(id, predicate)) {
+            constraints.push({ kind, shapes: this.getList(head) } as ShaclConstraint)
+        }
+    }
+
+    /** A presentation hint: true only for the literal "true"; anything else, or no value, is not an error (unlike a SHACL constraint). */
+    private readPresentationFlag(id: Term, predicate: NamedNode): boolean | undefined {
+        const terms = this.objectsOf(id, predicate)
+        return terms.length ? terms[terms.length - 1].value === 'true' : undefined
+    }
+
+    private readOptionalInteger(id: Term, predicate: NamedNode): number | undefined {
+        const term = this.singleObject(id, predicate)
+        if (!term) return undefined
+
+        const value = Number.parseInt(this.requireLiteral(term, predicate.value).value, 10)
+        if (!Number.isInteger(value)) {
+            throw new Error(`${predicate.value} must be an integer literal.`)
+        }
+        return value
+    }
+
+    private readOptionalBoolean(id: Term, predicate: NamedNode): boolean | undefined {
+        const term = this.singleObject(id, predicate)
+        return term ? this.parseBoolean(term, predicate.value) : undefined
+    }
+
+    private parseBoolean(term: Term, label: string): boolean {
+        const literal = this.requireLiteral(term, label)
+        if (literal.value === 'true' || literal.value === '1') return true
+        if (literal.value === 'false' || literal.value === '0') return false
+        throw new Error(`${label} must be a boolean literal.`)
+    }
+
+    private requireNamedNode(term: Term, label: string): NamedNode {
+        if (term.termType !== 'NamedNode') {
+            throw new Error(`${label} must be an IRI.`)
+        }
+        return term
+    }
+
+    private requireLiteral(term: Term, label: string): Literal {
+        if (term.termType !== 'Literal') {
+            throw new Error(`${label} must be a literal.`)
+        }
+        return term
+    }
+
+    // ---- Property paths ----
+
+    parsePath(term: Term, visited = new Set<string>()): ShaclPath {
+        if (term.termType === 'NamedNode') {
+            return { kind: 'predicate', predicate: term as NamedNode }
+        }
+
+        const key = `${term.termType}:${term.value}`
+        if (visited.has(key)) {
+            throw new Error(`Recursive SHACL property path at ${key}.`)
+        }
+        visited.add(key)
+
+        const sequenceItems = this.getList(term)
+        if (sequenceItems.length > 0 && this.objectsOf(term, RDF_VOCAB.first).length > 0) {
+            return {
+                kind: 'sequence',
+                paths: sequenceItems.map(item => this.parsePath(item, visited)),
+            }
+        }
+
+        const alternativeHead = this.singleObject(term, SH.alternativePath)
+        if (alternativeHead) {
+            return {
+                kind: 'alternative',
+                paths: this.getList(alternativeHead).map(item => this.parsePath(item, visited)),
+            }
+        }
+
+        const inverse = this.singleObject(term, SH.inversePath)
+        if (inverse) {
+            return { kind: 'inverse', path: this.parsePath(inverse, visited) }
+        }
+
+        const zeroOrMore = this.singleObject(term, SH.zeroOrMorePath)
+        if (zeroOrMore) {
+            return { kind: 'zeroOrMore', path: this.parsePath(zeroOrMore, visited) }
+        }
+
+        const oneOrMore = this.singleObject(term, SH.oneOrMorePath)
+        if (oneOrMore) {
+            return { kind: 'oneOrMore', path: this.parsePath(oneOrMore, visited) }
+        }
+
+        const zeroOrOne = this.singleObject(term, SH.zeroOrOnePath)
+        if (zeroOrOne) {
+            return { kind: 'zeroOrOne', path: this.parsePath(zeroOrOne, visited) }
+        }
+
+        throw new Error(`Unsupported or malformed SHACL property path at ${key}.`)
+    }
+
+    // ---- 4. Composition of shapes ----
+
+    /*
+     * `sh:and` and node-level `sh:node` contribute requirements to the same focus
+     * node. Property-level `sh:node` is not resolved here; it remains a constraint
+     * on the property's value node and is projected by the FormGenerator.
+     */
+
+    resolveEffectiveNodeShape(shape: ShaclNodeShape): ResolvedShaclNodeShape {
+        const resolved = this.composeNodeShape(shape, [shape.id], new Set<string>())
+
+        return {
+            shape,
+            properties: this.dedupeResolvedProperties(resolved.properties),
+            composedNodeShapes: this.uniqueTerms(resolved.composedNodeShapes),
+            constraints: resolved.constraints,
+            logicalConstraints: resolved.constraints.filter(constraint =>
+                constraint.kind === 'or' ||
+                constraint.kind === 'xone' ||
+                constraint.kind === 'not'
+            ),
+        }
+    }
+
+    private composeNodeShape(shape: ShaclNodeShape, sourceShapes: Term[], visited: Set<string>): {
+        properties: ResolvedShaclPropertyShape[]
+        composedNodeShapes: Term[]
+        constraints: ShaclConstraint[]
+    } {
+        const key = termKey(shape.id)
+        if (visited.has(key)) {
+            return { properties: [], composedNodeShapes: [], constraints: [] }
+        }
+        visited.add(key)
+
+        const properties: ResolvedShaclPropertyShape[] = shape.propertyShapes.map(property => ({
+            property,
+            sourceShapes,
+        }))
+        const composedNodeShapes: Term[] = []
+        const constraints: ShaclConstraint[] = shape.constraints.filter(constraint =>
+            constraint.kind !== 'and' &&
+            constraint.kind !== 'node'
+        )
+
+        for (const constraint of shape.constraints) {
+            if (constraint.kind === 'and') {
+                for (const member of constraint.shapes) {
+                    const propertyShape = this.getPropertyShape(member)
+                    if (propertyShape?.path) {
+                        properties.push({
+                            property: propertyShape,
+                            sourceShapes: [...sourceShapes, member],
+                        })
+                        continue
+                    }
+
+                    const nodeShape = this.getNodeShape(member)
+                    if (nodeShape) {
+                        // sh:and means every branch applies to the same focus node.
+                        composedNodeShapes.push(member)
+                        const nested = this.composeNodeShape(nodeShape, [...sourceShapes, member], new Set(visited))
+                        properties.push(...nested.properties)
+                        composedNodeShapes.push(...nested.composedNodeShapes)
+                        constraints.push(...nested.constraints)
+                    }
+                }
+            } else if (constraint.kind === 'node') {
+                const nodeShape = this.getNodeShape(constraint.shape)
+                if (nodeShape) {
+                    // NodeShape-level sh:node is same-focus composition, not a nested RDF node.
+                    composedNodeShapes.push(constraint.shape)
+                    const nested = this.composeNodeShape(nodeShape, [...sourceShapes, constraint.shape], new Set(visited))
+                    properties.push(...nested.properties)
+                    composedNodeShapes.push(...nested.composedNodeShapes)
+                    constraints.push(...nested.constraints)
+                }
+            }
+        }
+
+        return { properties, composedNodeShapes, constraints }
+    }
+
+    private dedupeResolvedProperties(properties: ResolvedShaclPropertyShape[]): ResolvedShaclPropertyShape[] {
+        const seen = new Set<string>()
+        const result: ResolvedShaclPropertyShape[] = []
+
+        for (const property of properties) {
+            // Do not merge distinct PropertyShapes merely because they share a path.
+            const key = [
+                termKey(property.property.id),
+                ...property.sourceShapes.map(shape => termKey(shape)),
+            ].join('|')
+            if (!seen.has(key)) {
+                seen.add(key)
+                result.push(property)
+            }
+        }
+
+        return result
     }
 
     // ---- Helpers ----
+
+    private objectsOf(subject: Term, predicate: Term | string): Term[] {
+        return this.getObjects(subject, predicate, null)
+    }
+
+    /** The only object of a predicate; several objects are an error (the graph is not valid SHACL). */
+    private singleObject(subject: Term, predicate: Term | string): Term | undefined {
+        const objects = this.objectsOf(subject, predicate)
+        if (objects.length > 1) {
+            const predicateId = typeof predicate === 'string' ? predicate : predicate.value
+            throw new Error(`Expected at most one object for predicate <${predicateId}>, but found ${objects.length}.`)
+        }
+        return objects[0]
+    }
+
+    private singleLiteral(subject: Term, predicate: Term | string): Literal | undefined {
+        const object = this.singleObject(subject, predicate)
+        if (!object) {
+            return undefined
+        }
+        if (object.termType !== 'Literal') {
+            const predicateId = typeof predicate === 'string' ? predicate : predicate.value
+            throw new Error(`Expected a literal for predicate <${predicateId}>, but found ${object.termType}.`)
+        }
+        return object as Literal
+    }
+
 
     private findObjectValueByPredicate(quads: Quad[], predicate: string, prefix: string, languages: string[]): string {
         const object = this.findObjectByPredicate(quads, prefix + predicate, languages)

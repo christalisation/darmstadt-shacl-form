@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DataFactory, Parser } from 'n3'
 import { Validator } from 'shacl-engine'
-import { RdfReader } from '../src/rdf'
-import { ShaclParser, ShaclShapeResolver, SHACLStore } from '../src/shacl'
+import { SHACLStore } from '../src/shacl'
 import { FormGenerator } from '../src/form/FormGenerator'
 import { ShaclPropertyTemplate } from '../src/dom-form/property-template'
 import { Config } from '../src/config'
@@ -49,8 +48,7 @@ describe('W3C-derived form fixtures', () => {
                 ] .
         `)
 
-        const parser = new ShaclParser(new RdfReader(store))
-        const semanticShape = parser.parseNodeShape(DataFactory.namedNode(`${EX}PersonShape`))
+        const semanticShape = store.parseNodeShape(DataFactory.namedNode(`${EX}PersonShape`))
         const semanticProperty = semanticShape.propertyShapes[0]
         expect(semanticProperty.constraints.some(constraint => constraint.kind === 'maxExclusive')).toBe(true)
 
@@ -95,8 +93,7 @@ describe('W3C-derived form fixtures', () => {
                 ] .
         `)
 
-        const parser = new ShaclParser(new RdfReader(store))
-        const semanticProperty = parser.parseNodeShape(DataFactory.namedNode(`${EX}PersonShape`)).propertyShapes[0]
+        const semanticProperty = store.parseNodeShape(DataFactory.namedNode(`${EX}PersonShape`)).propertyShapes[0]
         expect(semanticProperty.constraints).toContainEqual({
             kind: 'equals',
             property: DataFactory.namedNode(`${EX}givenName`),
@@ -136,8 +133,7 @@ describe('W3C-derived form fixtures', () => {
                 ] .
         `)
 
-        const parser = new ShaclParser(new RdfReader(store))
-        const semanticProperty = parser.parseNodeShape(DataFactory.namedNode(`${EX}PersonShape`)).propertyShapes[0]
+        const semanticProperty = store.parseNodeShape(DataFactory.namedNode(`${EX}PersonShape`)).propertyShapes[0]
         expect(semanticProperty.constraints).toContainEqual({
             kind: 'hasValue',
             value: DataFactory.literal('male'),

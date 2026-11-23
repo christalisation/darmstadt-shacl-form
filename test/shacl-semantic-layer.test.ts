@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DataFactory, Parser } from 'n3'
-import { RdfReader } from '../src/rdf'
-import { ShaclParser, ShaclPathParser, SH, SHACLStore } from '../src/shacl'
+import { SH, SHACLStore } from '../src/shacl'
 
 const EX = 'http://example.org/'
 
@@ -34,7 +33,7 @@ describe('SHACL semantic layer', () => {
                 ] .
         `)
 
-        const parsed = new ShaclParser(new RdfReader(store)).parseNodeShape(shape)
+        const parsed = store.parseNodeShape(shape)
 
         expect(parsed.id).toEqual(shape)
         expect(parsed.targets).toEqual([{ kind: 'class', class: DataFactory.namedNode(`${EX}Book`) }])
@@ -70,7 +69,7 @@ describe('SHACL semantic layer', () => {
                 sh:and ( ex:B ) .
         `)
 
-        const parsed = new ShaclParser(new RdfReader(store)).parseNodeShape(shape)
+        const parsed = store.parseNodeShape(shape)
         const count = (kind: string) => parsed.constraints.filter(constraint => constraint.kind === kind).length
 
         expect(count('node')).toBe(2)
@@ -95,10 +94,9 @@ describe('SHACL semantic layer', () => {
                 sh:alternativePath ( ex:legacy ex:modern ) .
         `)
 
-        const rdf = new RdfReader(store)
         const propertyShape = store.getObjects(DataFactory.namedNode(`${EX}Shape`), SH.property, null)[0]
         const pathNode = store.getObjects(propertyShape, SH.path, null)[0]
-        const parsed = new ShaclPathParser(rdf).parse(pathNode)
+        const parsed = store.parsePath(pathNode)
 
         expect(parsed.kind).toBe('alternative')
         if (parsed.kind === 'alternative') {

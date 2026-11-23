@@ -8,7 +8,6 @@ import {
     ShaclConstraint,
     ShaclNodeShape,
     ShaclPropertyShape,
-    ShaclShapeResolver,
     SHACLStore,
 } from '../shacl'
 import { DATA_GRAPH, DCTERMS_PREDICATE_CONFORMS_TO, PREFIX_RDF, RDF_PREDICATE_TYPE, SHACL_OBJECT_IRI, SHACL_PREDICATE_TARGET_CLASS } from '../shacl/namespace'
@@ -47,17 +46,11 @@ export type RootShapeOptions = {
 export class FormGenerator {
     private readonly cache = new Map<string, FormNodeShape>()
     private readonly propertyCache = new Map<string, FormPropertyShape>()
-    private readonly resolver: ShaclShapeResolver
 
     constructor(
         private readonly shacl: SHACLStore,
         private readonly options: FormGeneratorOptions,
-    ) {
-        this.resolver = new ShaclShapeResolver({
-            resolveNodeShape: id => this.shacl.getNodeShape(id),
-            resolvePropertyShape: id => this.shacl.getPropertyShape(id),
-        })
-    }
+    ) {}
 
     // ---- 1. The form of a shape (cached) ----
 
@@ -276,7 +269,7 @@ export class FormGenerator {
     // ---- 4. Projection of SHACL constraints into form semantics ----
 
     compileNodeShape(shape: ShaclNodeShape): FormNodeShape {
-        const effectiveShape = this.resolver.resolveEffectiveNodeShape(shape)
+        const effectiveShape = this.shacl.resolveEffectiveNodeShape(shape)
         const effectiveProperties = effectiveShape?.properties || shape.propertyShapes.map(property => ({
             property,
             sourceShapes: [shape.id],
@@ -539,7 +532,7 @@ export class FormGenerator {
         if (!nodeShape) {
             return
         }
-        const effectiveShape = this.resolver.resolveEffectiveNodeShape(nodeShape) || nodeShape
+        const effectiveShape = this.shacl.resolveEffectiveNodeShape(nodeShape) || nodeShape
         // Value-only NodeShapes constrain the property value; they should not
         // create empty nested forms.
         for (const constraint of effectiveShape.constraints) {
@@ -576,7 +569,7 @@ export class FormGenerator {
         return property.nodeShapes.flatMap(nodeShapeId => {
             const nodeShape = this.shacl.getNodeShape(nodeShapeId)
             return nodeShape
-                ? this.resolver.resolveEffectiveNodeShape(nodeShape).composedNodeShapes || []
+                ? this.shacl.resolveEffectiveNodeShape(nodeShape).composedNodeShapes || []
                 : []
         })
     }
