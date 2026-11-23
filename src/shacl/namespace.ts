@@ -55,6 +55,13 @@ export const RDFS_VOCAB = {
     isDefinedBy: namedNode(`${PREFIX_RDFS}isDefinedBy`),
 } as const
 
+/** Presentation hints that are not SHACL: DASH editor hints, Web Annotation style class. */
+export const PRESENTATION_VOCAB = {
+    singleLine: namedNode(`${PREFIX_DASH}singleLine`),
+    readonly: namedNode(`${PREFIX_DASH}readonly`),
+    styleClass: namedNode(`${PREFIX_OA}styleClass`),
+} as const
+
 export const SH = {
     NodeShape: namedNode(`${PREFIX_SHACL}NodeShape`),
     PropertyShape: namedNode(`${PREFIX_SHACL}PropertyShape`),

@@ -33,6 +33,8 @@ export interface FormNodeShape {
     targetClasses: NamedNode[]
     /** sh:targetNode values: the nodes this shape names, which a form can create with a fixed IRI. */
     targetNodes: Term[]
+    /** owl:imports of the shape: vocabularies whose class instances the fields can offer. */
+    owlImports: NamedNode[]
     valueConstraints: FormValueConstraints
     properties: FormPropertyShape[]
     composedNodeShapes: Term[]
@@ -80,6 +82,11 @@ export interface FormPropertyShape {
     defaultValue?: Term
     hasValue?: Term
     qualifiedValueShape?: Term
+    /** dash:singleLine, dash:readonly, oa:styleClass, owl:imports: presentation hints carried by the shape. */
+    singleLine?: boolean
+    readonly?: boolean
+    cssClass?: string
+    owlImports: NamedNode[]
     logicalAlternatives: FormLogicalAlternative[]
     sourceShapes: Term[]
 }

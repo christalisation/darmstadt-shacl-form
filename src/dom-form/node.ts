@@ -2,7 +2,7 @@ import { BlankNode, DataFactory, NamedNode, Store } from 'n3'
 import type { ResourceDraft } from '../rdf'
 import type { Quad } from 'n3'
 import { Term } from '@rdfjs/types'
-import { PREFIX_SHACL, RDF_PREDICATE_TYPE, OWL_PREDICATE_IMPORTS, SHACL_PREDICATE_PROPERTY } from '../shacl/namespace'
+import { PREFIX_SHACL, RDF_PREDICATE_TYPE, SHACL_PREDICATE_PROPERTY } from '../shacl/namespace'
 import { ShaclProperty } from './property'
 import { createShaclGroup } from './group'
 import { createShaclOrConstraint, resolveShaclOrConstraintOnNode } from './constraints'
@@ -93,9 +93,7 @@ export class ShaclNode extends HTMLElement {
             }
 
             // first initialize owl:imports, this is needed before adding properties to properly resolve class instances etc.
-            for (const owlImport of this.config.store.getQuads(shaclSubject, OWL_PREDICATE_IMPORTS, null, null)) {
-                this.owlImports.push(owlImport.object as NamedNode)
-            }
+            this.owlImports.push(...(formShape?.owlImports || []) as NamedNode[])
             this.targetClasses = formShape?.targetClasses as NamedNode[] || []
             this.targetClass = this.targetClasses[0]
             if (formShape) {
@@ -282,7 +280,7 @@ export class ShaclNode extends HTMLElement {
         const propertySubject = formPropertyShape?.id || shaclSubject as Term
         let parentElement: HTMLElement = this
         // check if property belongs to a group
-        const groupSubject = formPropertyShape?.group?.value || this.config.store.getQuads(propertySubject, `${PREFIX_SHACL}group`, null, null)[0]?.object.value
+        const groupSubject = formPropertyShape?.group?.value
         if (groupSubject) {
             if (this.config.groups.indexOf(groupSubject) > -1) {
                 // check if group element already exists, otherwise create it

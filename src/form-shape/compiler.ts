@@ -53,6 +53,7 @@ export class FormShapeCompiler {
             messages: shape.metadata.messages,
             seeAlso: shape.metadata.seeAlso,
             isDefinedBy: shape.metadata.isDefinedBy,
+            owlImports: shape.metadata.owlImports,
             targetNodes: shape.targets.flatMap(target => target.kind === 'node' ? [target.node] : []),
             targetClasses: shape.targets.flatMap(target => target.kind === 'class' ? [target.class] : []),
             valueConstraints: this.compileValueConstraints(effectiveShape?.constraints || shape.constraints),
@@ -78,6 +79,10 @@ export class FormShapeCompiler {
             group: shape.metadata.group,
             order: shape.metadata.order,
             defaultValue: shape.metadata.defaultValue,
+            singleLine: shape.metadata.singleLine,
+            readonly: shape.metadata.readonly,
+            cssClass: shape.metadata.cssClass,
+            owlImports: shape.metadata.owlImports,
             nodeShapes: [],
             nestedNodeShapes: [],
             compatibleNodeShapes: [],
@@ -404,6 +409,7 @@ export class FormShapeCompiler {
                 messages: [],
                 seeAlso: [],
                 isDefinedBy: [],
+                owlImports: [],
             },
         }
     }

@@ -35,6 +35,14 @@ export interface ShaclShapeMetadata {
     order?: number
     group?: Term
     defaultValue?: Term
+    /** dash:singleLine: false asks for a multi-line editor. */
+    singleLine?: boolean
+    /** dash:readonly: the value is shown but not edited. */
+    readonly?: boolean
+    /** oa:styleClass: a CSS class the host page styles. */
+    cssClass?: string
+    /** owl:imports: vocabularies whose class instances this shape's fields can offer. */
+    owlImports: NamedNode[]
 }
 
 export type ShaclTarget =

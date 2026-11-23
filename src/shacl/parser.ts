@@ -3,7 +3,7 @@ import { RdfReader } from '../rdf'
 import { ShaclConstraint } from './constraint'
 import { ShaclNodeShape, ShaclPropertyShape, ShaclShapeMetadata, ShaclTarget } from './model'
 import { ShaclPathParser } from './path-parser'
-import { FOAF_VOCAB, RDFS_VOCAB, SH, SKOS_VOCAB } from './namespace'
+import { FOAF_VOCAB, OWL_PREDICATE_IMPORTS, PRESENTATION_VOCAB, RDFS_VOCAB, SH, SKOS_VOCAB } from './namespace'
 
 /**
  * Reads a SHACL shapes graph into the SHACL Semantic Model.
@@ -75,6 +75,10 @@ export class ShaclParser {
             order,
             group: this.rdf.getSingleObject(id, SH.group),
             defaultValue: this.rdf.getSingleObject(id, SH.defaultValue),
+            singleLine: this.readPresentationFlag(id, PRESENTATION_VOCAB.singleLine),
+            readonly: this.readPresentationFlag(id, PRESENTATION_VOCAB.readonly),
+            cssClass: this.rdf.getObjects(id, PRESENTATION_VOCAB.styleClass).map(term => term.value).pop(),
+            owlImports: this.rdf.getObjects(id, OWL_PREDICATE_IMPORTS).filter((term): term is NamedNode => term.termType === 'NamedNode'),
         }
     }
 
@@ -205,6 +209,12 @@ export class ShaclParser {
         for (const head of this.rdf.getObjects(id, predicate)) {
             constraints.push({ kind, shapes: this.rdf.readList(head) } as ShaclConstraint)
         }
+    }
+
+    /** A presentation hint: true only for the literal "true"; anything else, or no value, is not an error (unlike a SHACL constraint). */
+    private readPresentationFlag(id: Term, predicate: NamedNode): boolean | undefined {
+        const terms = this.rdf.getObjects(id, predicate)
+        return terms.length ? terms[terms.length - 1].value === 'true' : undefined
     }
 
     private readOptionalInteger(id: Term, predicate: NamedNode): number | undefined {

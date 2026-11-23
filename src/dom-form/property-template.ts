@@ -143,7 +143,6 @@ export class ShaclPropertyTemplate {
         const compiledShape = formShape || (this.id ? config.formShapes.getPropertyShape(this.id) : undefined)
         if (compiledShape) {
             this.applyFormPropertyShape(compiledShape)
-            this.mergeLegacyCompatibilityExtensions(quads)
         } else {
             this.merge(quads)
             if (this.qualifiedValueShape) {
@@ -183,6 +182,10 @@ export class ShaclPropertyTemplate {
         this.pattern = shape.pattern
         this.order = shape.order
         this.defaultValue = shape.defaultValue
+        this.singleLine = shape.singleLine
+        this.readonly = shape.readonly
+        this.cssClass = shape.cssClass
+        this.owlImports = [...shape.owlImports] as NamedNode[]
         this.hasValue = shape.hasValue
         this.qualifiedValueShape = shape.qualifiedValueShape
         this.shaclInValues = shape.shaclIn ? [...shape.shaclIn] : undefined
@@ -212,19 +215,6 @@ export class ShaclPropertyTemplate {
             this.label = this.pathAlternatives.map(path => removePrefixes(path, this.config.prefixes)).join(' / ')
         } else if (!this.label) {
             this.label = this.path ? removePrefixes(this.path, this.config.prefixes) : 'unknown'
-        }
-    }
-
-    private mergeLegacyCompatibilityExtensions(quads: Quad[]): void {
-        for (const quad of quads) {
-            switch (quad.predicate.id) {
-                case `${PREFIX_DASH}singleLine`:
-                case `${PREFIX_DASH}readonly`:
-                case `${PREFIX_OA}styleClass`:
-                case OWL_PREDICATE_IMPORTS.id:
-                    mappers[quad.predicate.id]?.call(this, this, quad.object)
-                    break
-            }
         }
     }
 
