@@ -442,7 +442,7 @@ export class ShaclForm extends HTMLElement {
         const slots = this.nodeRegistry.rootNodes
         // nodes named by sh:targetNode are offered only for the shapes the host listed in data-shape-subject
         const targetNodesOf = (slot: ShaclNode) => this.config.attributes.shapeSubject
-            ? (this.config.formShapes.getNodeShape(slot.shaclSubject)?.targetNodes || []).filter(node => node.termType === 'NamedNode')
+            ? (this.config.formGenerator.getNodeShape(slot.shaclSubject)?.targetNodes || []).filter(node => node.termType === 'NamedNode')
             : []
         const groups = slots.map(slot => ({
             shapeId: slot.shaclSubject.value,

@@ -3,7 +3,7 @@ import { DataFactory, Parser, Store } from 'n3'
 import { Validator } from 'shacl-engine'
 import { RdfReader } from '../src/rdf'
 import { ShaclParser, ShaclShapeRegistry, ShaclShapeResolver } from '../src/shacl'
-import { FormShapeCompiler, FormShapeRegistry } from '../src/form-shape'
+import { FormGenerator } from '../src/form/FormGenerator'
 import { ShaclPropertyTemplate } from '../src/dom-form/property-template'
 import { Config } from '../src/config'
 import { ShaclNode } from '../src/dom-form/node'
@@ -22,26 +22,10 @@ function storeFromTurtle(turtle: string): Store {
     return new Store(parser.parse(`${prelude}\n${turtle}`))
 }
 
-function shapeLayers(turtle: string): { store: Store, shaclShapes: ShaclShapeRegistry, formShapes: FormShapeRegistry } {
+function shapeLayers(turtle: string): { store: Store, shaclShapes: ShaclShapeRegistry, formShapes: FormGenerator } {
     const store = storeFromTurtle(turtle)
     const shaclShapes = new ShaclShapeRegistry(store, ['en'])
-    const resolver = new ShaclShapeResolver({
-        resolveNodeShape: id => shaclShapes.getNodeShape(id),
-        resolvePropertyShape: id => shaclShapes.getPropertyShape(id),
-    })
-    let formShapes!: FormShapeRegistry
-    const compiler = new FormShapeCompiler({
-        languages: ['en'],
-        prefixes: { ex: EX },
-        resolveNodeShape: id => shaclShapes.getNodeShape(id),
-        findNodeShapeByTargetClass: targetClass => shaclShapes.findNodeShapeByTargetClass(targetClass),
-        findNodeShapesByTargetObjectsOf: predicate => shaclShapes.findNodeShapesByTargetObjectsOf(predicate),
-        findNodeShapesByLogicalBranch: branch => shaclShapes.findNodeShapesByLogicalBranch(branch),
-        findCompatibleNodeShapes: baseShape => formShapes.getCompatibleNodeShapeTerms(baseShape),
-        labelForTerm: term => shaclShapes.getLabel(term),
-        shapeResolver: resolver,
-    })
-    formShapes = new FormShapeRegistry(compiler, shaclShapes)
+    const formShapes = new FormGenerator(shaclShapes, { languages: ['en'], prefixes: { ex: EX }, store })
     return { store, shaclShapes, formShapes }
 }
 

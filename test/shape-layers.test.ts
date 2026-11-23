@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DataFactory, Parser, Store, Term } from 'n3'
 import { DATA_GRAPH, DCTERMS_PREDICATE_CONFORMS_TO, RDF_PREDICATE_TYPE } from '../src/shacl/namespace'
-import { FormRootSelection, FormShapeCompiler, FormShapeRegistry } from '../src/form-shape'
-import { getAlternativePredicatePaths, pathToString, ShaclPath, ShaclShapeRegistry, ShaclShapeResolver } from '../src/shacl'
+import { FormGenerator } from '../src/form/FormGenerator'
+import { getAlternativePredicatePaths, pathToString, ShaclPath, ShaclShapeRegistry } from '../src/shacl'
 
 const EX = 'http://example.org/'
 const SH = 'http://www.w3.org/ns/shacl#'
@@ -19,34 +19,14 @@ function storeFromTurtle(turtle: string): Store {
 
 type ShapeLayers = {
     shaclShapes: ShaclShapeRegistry
-    formShapes: FormShapeRegistry
-    rootSelection: FormRootSelection
+    formShapes: FormGenerator
+    rootSelection: FormGenerator
 }
 
 function createShapeLayers(store: Store): ShapeLayers {
     const shaclShapes = new ShaclShapeRegistry(store, ['en'])
-    const resolver = new ShaclShapeResolver({
-        resolveNodeShape: id => shaclShapes.getNodeShape(id),
-        resolvePropertyShape: id => shaclShapes.getPropertyShape(id),
-    })
-    let formShapes!: FormShapeRegistry
-    const compiler = new FormShapeCompiler({
-        languages: ['en'],
-        prefixes: { ex: EX },
-        resolveNodeShape: id => shaclShapes.getNodeShape(id),
-        findNodeShapeByTargetClass: targetClass => shaclShapes.findNodeShapeByTargetClass(targetClass),
-        findNodeShapesByTargetObjectsOf: predicate => shaclShapes.findNodeShapesByTargetObjectsOf(predicate),
-        findNodeShapesByLogicalBranch: branch => shaclShapes.findNodeShapesByLogicalBranch(branch),
-        findCompatibleNodeShapes: baseShape => formShapes.getCompatibleNodeShapeTerms(baseShape),
-        labelForTerm: term => shaclShapes.getLabel(term),
-        shapeResolver: resolver,
-    })
-    formShapes = new FormShapeRegistry(compiler, shaclShapes)
-    return {
-        shaclShapes,
-        formShapes,
-        rootSelection: new FormRootSelection(store, shaclShapes),
-    }
+    const generator = new FormGenerator(shaclShapes, { languages: ['en'], prefixes: { ex: EX }, store })
+    return { shaclShapes, formShapes: generator, rootSelection: generator }
 }
 
 function shapeLayers(turtle: string): ShapeLayers {
@@ -238,7 +218,7 @@ describe('SHACL and Form Shape registries', () => {
 
         const allLabels = layers.shaclShapes.getPropertyShapes(DataFactory.namedNode(`${EX}Shape`))
             .map(shape => pathToString(layers.shaclShapes.getPath(shape)!))
-        const renderedLabels = layers.formShapes.getRenderablePropertyShapeTerms(DataFactory.namedNode(`${EX}Shape`))
+        const renderedLabels = layers.formShapes.getNodeShape(DataFactory.namedNode(`${EX}Shape`))!.properties.map(property => property.id)
             .map(shape => pathToString(layers.shaclShapes.getPath(shape)!))
 
         expect(allLabels).toEqual([

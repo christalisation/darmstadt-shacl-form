@@ -4,7 +4,7 @@ import { Config } from '../config'
 import { removePrefixes } from '../util'
 import { ShaclNode } from './node'
 import { ShaclPath } from '../shacl'
-import { FormPropertyShape, FormValueConstraints, hasFormValueConstraints } from '../form-shape'
+import { FormPropertyShape, FormValueConstraints, hasFormValueConstraints } from '../form/model'
 
 /**
  * DOM-form rendering adapter for a FormPropertyShape.
@@ -151,7 +151,7 @@ export class ShaclPropertyTemplate {
     }
 
     createTemplateForLogicalOption(option: Term, fallbackLabel = 'Alternative'): ShaclPropertyTemplate | undefined {
-        const nodeShape = this.config.formShapes.getNodeShape(option)
+        const nodeShape = this.config.formGenerator.getNodeShape(option)
         const nodeShapeReference = toNodeShapeReference(option)
         if (nodeShape && nodeShape.properties.length > 0 && nodeShapeReference) {
             const template = this.cloneForLogicalOption()
@@ -171,7 +171,7 @@ export class ShaclPropertyTemplate {
             return template
         }
 
-        const propertyShape = this.config.formShapes.getPropertyShape(option)
+        const propertyShape = this.config.formGenerator.getPropertyShape(option)
         if (propertyShape) {
             const template = this.cloneForLogicalOption()
             template.applyFormPropertyShape(propertyShape)
@@ -208,7 +208,7 @@ export class ShaclPropertyTemplate {
             return
         }
         if (this.node) {
-            const nodeLabel = this.config.formShapes.getNodeShape(this.node)?.label
+            const nodeLabel = this.config.formGenerator.getNodeShape(this.node)?.label
             if (nodeLabel) {
                 this.label = nodeLabel
                 return

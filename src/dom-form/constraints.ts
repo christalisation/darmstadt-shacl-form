@@ -4,7 +4,7 @@ import { ShaclProperty, createPropertyInstance } from "./property"
 import { Config } from '../config'
 import type { ShaclPropertyTemplate } from './property-template'
 import { UNAVAILABLE_ALTERNATIVE_BRANCH_MESSAGE } from './ui-messages'
-import { hasFormValueConstraints } from '../form-shape'
+import { hasFormValueConstraints } from '../form/model'
 
 type LogicalNodeOption =
     | { kind: 'nodeShape'; label: string; shape: Term }
@@ -144,7 +144,7 @@ export function createShaclOrConstraint(options: Term[], context: ShaclNode | Sh
         if (context instanceof ShaclNode) {
             const selectedOption = nodeOptions[index]
             if (selectedOption?.kind === 'nodeShape') {
-                const formShape = config.formShapes.getNodeShape(selectedOption.shape)
+                const formShape = config.formGenerator.getNodeShape(selectedOption.shape)
                 for (const formProperty of formShape?.properties || []) {
                     const prop = new ShaclProperty(formProperty, context, config)
                     prop.style.display = 'block';
@@ -152,7 +152,7 @@ export function createShaclOrConstraint(options: Term[], context: ShaclNode | Sh
                     contentContainer.appendChild(prop)
                 }
             } else if (selectedOption?.kind === 'propertyShape') {
-                const formProperty = config.formShapes.getPropertyShape(selectedOption.property)
+                const formProperty = config.formGenerator.getPropertyShape(selectedOption.property)
                 if (formProperty) {
                     const prop = new ShaclProperty(formProperty, context, config)
                     prop.style.display = 'block';
@@ -182,12 +182,12 @@ export function createShaclOrConstraint(options: Term[], context: ShaclNode | Sh
 }
 
 function createNodeLogicalOption(option: Term, config: Config): LogicalNodeOption | undefined {
-    const nodeShape = config.formShapes.getNodeShape(option)
+    const nodeShape = config.formGenerator.getNodeShape(option)
     if (nodeShape?.properties.length) {
         return { kind: 'nodeShape', label: nodeShape.label, shape: option }
     }
 
-    const propertyShape = config.formShapes.getPropertyShape(option)
+    const propertyShape = config.formGenerator.getPropertyShape(option)
     if (propertyShape?.path) {
         return { kind: 'propertyShape', label: propertyShape.label, property: option }
     }
@@ -195,21 +195,21 @@ function createNodeLogicalOption(option: Term, config: Config): LogicalNodeOptio
 
 /** The shapes a branch names with sh:node, whether the branch is a node shape or a property shape. */
 function referencedNodeShapes(option: Term, config: Config): Term[] {
-    return config.formShapes.getNodeShape(option)?.referencedNodeShapes
-        ?? config.formShapes.getPropertyShape(option)?.nodeShapes
+    return config.formGenerator.getNodeShape(option)?.referencedNodeShapes
+        ?? config.formGenerator.getPropertyShape(option)?.nodeShapes
         ?? []
 }
 
 function createPropertyLogicalOption(option: Term, index: number, parentTemplate: ShaclPropertyTemplate, config: Config): LogicalPropertyOption | undefined {
     const label = labelForPropertyLogicalOption(option, index, parentTemplate, config)
-    const directNodeShape = config.formShapes.getNodeShape(option)
+    const directNodeShape = config.formGenerator.getNodeShape(option)
     if (directNodeShape && directNodeShape.properties.length === 0 && !hasFormValueConstraints(directNodeShape.valueConstraints)) {
         return { kind: 'emptyNodeShape', label }
     }
 
     const nodeTargets = referencedNodeShapes(option, config)
     if (nodeTargets.length === 1) {
-        const nodeShape = config.formShapes.getNodeShape(nodeTargets[0])
+        const nodeShape = config.formGenerator.getNodeShape(nodeTargets[0])
         if (nodeShape && nodeShape.properties.length === 0 && !hasFormValueConstraints(nodeShape.valueConstraints)) {
             return { kind: 'emptyNodeShape', label }
         }
@@ -227,7 +227,7 @@ function createPropertyLogicalOption(option: Term, index: number, parentTemplate
         return undefined
     }
     template.label = label
-    if (template.extendedShapes.length || hasTemplateValueConstraints(template) || config.formShapes.getPropertyShape(option)?.path) {
+    if (template.extendedShapes.length || hasTemplateValueConstraints(template) || config.formGenerator.getPropertyShape(option)?.path) {
         return { kind: 'template', label, template }
     }
 }
@@ -240,7 +240,7 @@ function labelForPropertyLogicalOption(option: Term, index: number, parentTempla
 
     const nodeTargets = referencedNodeShapes(option, config)
     if (nodeTargets.length === 1) {
-        const nodeLabel = config.formShapes.getNodeShape(nodeTargets[0])?.label
+        const nodeLabel = config.formGenerator.getNodeShape(nodeTargets[0])?.label
         if (nodeLabel) {
             return nodeLabel
         }
@@ -254,7 +254,7 @@ function labelForPropertyLogicalOption(option: Term, index: number, parentTempla
     if (template.pathAlternatives?.length) {
         return template.pathAlternatives.map(path => template.getPathLabel(path)).join(' / ')
     }
-    const branchHasPath = Boolean(config.formShapes.getPropertyShape(option)?.path)
+    const branchHasPath = Boolean(config.formGenerator.getPropertyShape(option)?.path)
     if (branchHasPath && template.path && template.label && template.label !== parentTemplate.label && template.label !== 'unknown') {
         return template.label
     }

@@ -11,7 +11,7 @@ import { localName, prefixedName } from '../util'
 import { pathToString } from '../shacl'
 import { termKey } from '../rdf'
 import { NodeRegistry } from './node-registry'
-import { FormNodeShape, FormPropertyShape } from '../form-shape'
+import { FormNodeShape, FormPropertyShape } from '../form/model'
 
 /**
  * DOM custom element for a rendered NodeShape instance.
@@ -49,7 +49,7 @@ export class ShaclNode extends HTMLElement {
         this.shaclSubject = shaclSubject
         this.linked = linked || false
         this.locked = locked || false
-        const formShape = this.config.formShapes.getNodeShape(shaclSubject)
+        const formShape = this.config.formGenerator.getNodeShape(shaclSubject)
         this.allowedNodeKind = nodeKind ?? (formShape?.valueConstraints.nodeKind as NamedNode | undefined)
         let nodeId: NamedNode | BlankNode | undefined = valueSubject
         if (!nodeId) {
@@ -197,16 +197,16 @@ export class ShaclNode extends HTMLElement {
             }
         }
         const addShape = (shape: Term) => {
-            for (const property of this.config.formShapes.getNodeShape(shape)?.properties || []) {
+            for (const property of this.config.formGenerator.getNodeShape(shape)?.properties || []) {
                 addPaths(property)
             }
-            const asProperty = this.config.formShapes.getPropertyShape(shape)
+            const asProperty = this.config.formGenerator.getPropertyShape(shape)
             if (asProperty?.path) {
                 addPaths(asProperty)
             }
         }
         addShape(this.shaclSubject)
-        for (const alternative of this.config.formShapes.getNodeShape(this.shaclSubject)?.logicalAlternatives || []) {
+        for (const alternative of this.config.formGenerator.getNodeShape(this.shaclSubject)?.logicalAlternatives || []) {
             alternative.shapes.forEach(addShape)
         }
         if (this.config.attributes.generateNodeShapeReference && !this.parent) {
@@ -282,7 +282,7 @@ export class ShaclNode extends HTMLElement {
     tryResolveOptions(options: Term[], valueSubject: NamedNode | BlankNode | undefined) {
         if (valueSubject) {
             // Existing RDF data can determine an already-authored logical branch.
-            const resolvedProperties = this.config.formShapes.matchNodeLogicalOption(options, valueSubject, this.config.lookup)
+            const resolvedProperties = this.config.formGenerator.matchNodeLogicalOption(options, valueSubject, this.config.lookup)
             if (resolvedProperties.length) {
                 for (const property of resolvedProperties) {
                     this.addPropertyInstance(property, valueSubject)
@@ -298,8 +298,8 @@ export class ShaclNode extends HTMLElement {
     /** A selector is shown only when every branch has fields to author: a node shape with renderable properties, or a property shape. */
     private hasRenderableConstraintOptions(options: Term[]): boolean {
         return options.length > 0 && options.every(option =>
-            Boolean(this.config.formShapes.getNodeShape(option)?.properties.length) ||
-            Boolean(this.config.formShapes.getPropertyShape(option)))
+            Boolean(this.config.formGenerator.getNodeShape(option)?.properties.length) ||
+            Boolean(this.config.formGenerator.getPropertyShape(option)))
     }
 
     /** Short readable name of a shape: the last segment of its IRI, or _:id for a blank node. */
@@ -491,9 +491,9 @@ export class ShaclNode extends HTMLElement {
 
     private getRdfTypeClasses(): NamedNode[] {
         const targetClasses = this.targetClasses.length ? [...this.targetClasses] : (this.targetClass ? [this.targetClass] : [])
-        const formShape = this.config.formShapes.getNodeShape(this.shaclSubject)
+        const formShape = this.config.formGenerator.getNodeShape(this.shaclSubject)
         for (const composedShape of formShape?.composedNodeShapes || []) {
-            for (const targetClass of this.config.formShapes.getNodeShape(composedShape)?.targetClasses || []) {
+            for (const targetClass of this.config.formGenerator.getNodeShape(composedShape)?.targetClasses || []) {
                 targetClasses.push(DataFactory.namedNode(targetClass.value))
             }
         }

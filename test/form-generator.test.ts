@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { DataFactory, Parser, Store } from 'n3'
 import { readFileSync } from 'node:fs'
 import { Validator } from 'shacl-engine'
-import { RdfReader } from '../src/rdf'
-import { ShaclNodeShape, ShaclParser, ShaclShapeResolver } from '../src/shacl'
-import { FormShapeCompiler } from '../src/form-shape'
+import { ShaclShapeRegistry } from '../src/shacl'
+import { FormGenerator } from '../src/form/FormGenerator'
+import { FormNodeShape } from '../src/form/model'
 
 const EX = 'http://example.org/'
 const RML = 'http://w3id.org/rml/'
@@ -34,86 +34,15 @@ function rmlStore(): Store {
 }
 
 function compilerFor(store: Store): {
-    compile: (iri: string) => ReturnType<FormShapeCompiler['compileNodeShape']>,
+    compile: (iri: string) => FormNodeShape,
 } {
-    const parser = new ShaclParser(new RdfReader(store))
-    const cache = new Map<string, ShaclNodeShape>()
-    const resolveNodeShape = (id: any) => {
-        if (cache.has(id.value)) {
-            return cache.get(id.value)
-        }
-        if (store.countQuads(id, DataFactory.namedNode('http://www.w3.org/1999/02/22-rdf-syntax-ns#type'), DataFactory.namedNode('http://www.w3.org/ns/shacl#NodeShape'), null) === 0) {
-            return undefined
-        }
-        const parsed = parser.parseNodeShape(id)
-        cache.set(id.value, parsed)
-        return parsed
-    }
-    const compiler = new FormShapeCompiler({
-        languages: ['en', ''],
-        prefixes: { ex: EX },
-        resolveNodeShape,
-        shapeResolver: new ShaclShapeResolver({
-            resolveNodeShape,
-            resolvePropertyShape: id => parser.parsePropertyShapeIfPresent(id),
-        }),
-        findNodeShapeByTargetClass: targetClass => store.getSubjects(DataFactory.namedNode('http://www.w3.org/ns/shacl#targetClass'), targetClass, null)[0],
-        findNodeShapesByTargetObjectsOf: predicate => store.getSubjects(DataFactory.namedNode('http://www.w3.org/ns/shacl#targetObjectsOf'), predicate, null)
-            .filter(subject => store.countQuads(subject, DataFactory.namedNode('http://www.w3.org/1999/02/22-rdf-syntax-ns#type'), DataFactory.namedNode('http://www.w3.org/ns/shacl#NodeShape'), null) > 0),
-        findNodeShapesByLogicalBranch: branch => {
-            const nodeShapeType = DataFactory.namedNode('http://www.w3.org/ns/shacl#NodeShape')
-            const rdfType = DataFactory.namedNode('http://www.w3.org/1999/02/22-rdf-syntax-ns#type')
-            const shNode = DataFactory.namedNode('http://www.w3.org/ns/shacl#node')
-            const shapes = []
-            if (store.countQuads(branch, rdfType, nodeShapeType, null) > 0) {
-                shapes.push(branch)
-            }
-            for (const nodeTarget of store.getObjects(branch, shNode, null)) {
-                if (store.countQuads(nodeTarget, rdfType, nodeShapeType, null) > 0) {
-                    shapes.push(nodeTarget)
-                }
-            }
-            return [...new Map(shapes.map(shape => [`${shape.termType}:${shape.value}`, shape])).values()]
-        },
-        findCompatibleNodeShapes: baseShape => {
-            const base = resolveNodeShape(baseShape)
-            if (!base) return []
-            const baseClasses = base.targets.flatMap(target => target.kind === 'class' ? [target.class] : [])
-            return store.getSubjects(DataFactory.namedNode('http://www.w3.org/1999/02/22-rdf-syntax-ns#type'), DataFactory.namedNode('http://www.w3.org/ns/shacl#NodeShape'), null)
-                .filter(candidate => candidate.value !== baseShape.value)
-                .filter(candidate => {
-                    const candidateShape = resolveNodeShape(candidate)
-                    const candidateClasses = candidateShape?.targets.flatMap(target => target.kind === 'class' ? [target.class] : []) || []
-                    return candidateClasses.some(candidateClass =>
-                        baseClasses.some(baseClass => isSubclassOf(store, candidateClass, baseClass))
-                    )
-                })
-        },
-        labelForTerm: term => {
-            const label = store.getObjects(term, DataFactory.namedNode('http://www.w3.org/2000/01/rdf-schema#label'), null)[0]
-            return label?.value
-        },
-    })
-
+    const generator = new FormGenerator(new ShaclShapeRegistry(store, ['en', '']), { languages: ['en', ''], prefixes: { ex: EX }, store })
     return {
-        compile: iri => compiler.compileNodeShape(resolveNodeShape(DataFactory.namedNode(iri))!),
+        compile: iri => generator.getNodeShape(DataFactory.namedNode(iri))!,
     }
 }
 
-function isSubclassOf(store: Store, candidateClass: any, baseClass: any, visited = new Set<string>()): boolean {
-    if (candidateClass.equals(baseClass)) {
-        return true
-    }
-    if (visited.has(candidateClass.value)) {
-        return false
-    }
-    visited.add(candidateClass.value)
-
-    return store.getObjects(candidateClass, DataFactory.namedNode('http://www.w3.org/2000/01/rdf-schema#subClassOf'), null)
-        .some(parent => parent.termType === 'NamedNode' && isSubclassOf(store, parent, baseClass, visited))
-}
-
-describe('FormShapeCompiler', () => {
+describe('FormGenerator (compilation of node shapes)', () => {
     it('projects datatype, cardinality and value constraints into form properties', () => {
         const store = storeFromTurtle(`
             ex:BookShape a sh:NodeShape ;
@@ -305,7 +234,8 @@ describe('FormShapeCompiler', () => {
 
         expect(property.pathAlternativeBranches[`${EX}literal`]?.label).toBe('Literal')
         expect(nodeBranch?.logicalAlternatives[0].shapes).toHaveLength(2)
-        expect(nodeBranch?.valueNodeShapes.map(shape => shape.value)).toEqual([`${EX}ShapeA`, `${EX}ShapeB`])
+        // the anonymous wrappers [ sh:node ... ] are node shapes too, so they are listed beside the shapes they name
+        expect(nodeBranch?.valueNodeShapes.map(shape => shape.value)).toEqual(expect.arrayContaining([`${EX}ShapeA`, `${EX}ShapeB`]))
         expect(property.pathAlternativeBranches[`${EX}missing`]).toBeUndefined()
     })
 

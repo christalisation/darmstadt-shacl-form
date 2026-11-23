@@ -39,7 +39,7 @@ export class NodeRegistry {
             console.warn(`data-values-subject '${valuesSubject}' is a blank node label and cannot be resolved; use the instance list instead`)
             valuesSubject = null
         }
-        let rootSubjects = this.config.rootSelection.findRootNodeShapes({
+        let rootSubjects = this.config.formGenerator.findRootNodeShapes({
             shapeSubject: this.config.attributes.shapeSubject,
             valuesSubject,
         });
@@ -75,7 +75,7 @@ export class NodeRegistry {
     private shapesCompatibleWith(resource: NamedNode, shapes: NodeShapeTerm[]): NodeShapeTerm[] {
         const types = this.config.authoring.store.getObjects(resource, RDF_PREDICATE_TYPE, null)
         const compatible = shapes.filter(shape => {
-            const classes = this.config.formShapes.getNodeShape(shape)?.targetClasses || []
+            const classes = this.config.formGenerator.getNodeShape(shape)?.targetClasses || []
             return classes.length === 0 || classes.some(clazz => types.some(type => type.equals(clazz)))
         })
         return compatible.length ? compatible : shapes
@@ -89,13 +89,13 @@ export class NodeRegistry {
     private bindLoadedRoots(rootSubjects: NodeShapeTerm[]): void {
         const engine = this.config.authoring
         for (const shape of rootSubjects) {
-            for (const node of this.config.formShapes.getNodeShape(shape)?.targetNodes || []) {
+            for (const node of this.config.formGenerator.getNodeShape(shape)?.targetNodes || []) {
                 // a node the shape names is the instance of that shape, when the data describes it
                 if (node.termType === 'NamedNode' && !engine.get(node as ResourceId)?.shape && engine.store.countQuads(node, null, null, null) > 0) {
                     engine.bind(node as ResourceId, shape, { root: true })
                 }
             }
-            for (const clazz of this.config.formShapes.getNodeShape(shape)?.targetClasses || []) {
+            for (const clazz of this.config.formGenerator.getNodeShape(shape)?.targetClasses || []) {
                 for (const subject of engine.store.getSubjects(RDF_PREDICATE_TYPE, clazz, null)) {
                     if ((subject.termType !== 'NamedNode' && subject.termType !== 'BlankNode') || engine.get(subject as ResourceId)?.shape) {
                         continue
@@ -211,7 +211,7 @@ export class NodeRegistry {
 
     /** A fresh identifier of the requested kind, under the default namespace for an IRI. */
     public allocateNodeId(shapeSubject: NodeShapeTerm, iri: boolean): NamedNode | BlankNode {
-        const label = this.config.formShapes.getNodeShape(shapeSubject)?.label || shapeSubject.value
+        const label = this.config.formGenerator.getNodeShape(shapeSubject)?.label || shapeSubject.value
         return this.config.authoring.allocateId(label, {
             iri,
             namespace: this.config.defaultNamespace || undefined,

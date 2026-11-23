@@ -87,7 +87,7 @@ describe('open defects (characterisation)', () => {
                 'data-shape-subject': `${SHP}RMLRefObjectMapShape`,
                 'data-ignore-owl-imports': '',
             })
-            const refObjectMap = form.config.formShapes.getNodeShape(namedNode(`${SHP}RMLRefObjectMapShape`))
+            const refObjectMap = form.config.formGenerator.getNodeShape(namedNode(`${SHP}RMLRefObjectMapShape`))
             const parent = refObjectMap.properties.find((p: any) => p.writablePath?.value === 'http://w3id.org/rml/parentTriplesMap')
             expect(parent.nodeShape.value).toBe(`${SHP}RMLTriplesMapShape`)
             expect(parent.compatibleNodeShapes).toEqual([])
@@ -157,8 +157,8 @@ describe('open defects (characterisation)', () => {
                             [ sh:property [ sh:path ex:b ; sh:datatype xsd:string ] , [ sh:path ex:c ; sh:datatype xsd:string ] ] ) .`
             const values = `${PREFIXES} ex:x ex:b "only b" .`
             const form = await render({ 'data-shapes': shapes, 'data-values': values, 'data-shape-subject': `${EX}S` })
-            const branches = form.config.formShapes.getNodeShape(namedNode(`${EX}S`)).logicalAlternatives[0].shapes
-            const resolved = form.config.formShapes.matchNodeLogicalOption(branches, namedNode(`${EX}x`), form.config.lookup)
+            const branches = form.config.formGenerator.getNodeShape(namedNode(`${EX}S`)).logicalAlternatives[0].shapes
+            const resolved = form.config.formGenerator.matchNodeLogicalOption(branches, namedNode(`${EX}x`), form.config.lookup)
             expect(resolved.length).toBe(2)
         })
     })

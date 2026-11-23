@@ -4,8 +4,8 @@ import { ClassInstanceProvider } from './plugin'
 import { Loader } from './loader'
 import { Theme } from './theme'
 import { isURL } from './util'
-import { ShaclShapeRegistry, ShaclShapeResolver } from './shacl'
-import { FormRootSelection, FormShapeCompiler, FormShapeRegistry } from './form-shape'
+import { ShaclShapeRegistry } from './shacl'
+import { FormGenerator } from './form/FormGenerator'
 import { RDFAuthoring, UnionQuadSource } from './rdf'
 
 export class ElementAttributes {
@@ -43,8 +43,7 @@ export class Config {
     editMode = true
     languages: string[]
     shaclShapes!: ShaclShapeRegistry
-    formShapes!: FormShapeRegistry
-    rootSelection!: FormRootSelection
+    formGenerator!: FormGenerator
 
     /** Authored and loaded data: the output graph. Replaced on every load. */
     authoring = new RDFAuthoring()
@@ -148,23 +147,12 @@ export class Config {
 
     private rebuildShapeLayers(store: Store) {
         this.shaclShapes = new ShaclShapeRegistry(store, this.languages)
-        const resolver = new ShaclShapeResolver({
-            resolveNodeShape: id => this.shaclShapes.getNodeShape(id),
-            resolvePropertyShape: id => this.shaclShapes.getPropertyShape(id),
-        })
-        const compiler = new FormShapeCompiler({
+        this.formGenerator = new FormGenerator(this.shaclShapes, {
             languages: this.languages,
             prefixes: this.prefixes,
-            resolveNodeShape: id => this.shaclShapes.getNodeShape(id),
-            findNodeShapeByTargetClass: targetClass => this.shaclShapes.findNodeShapeByTargetClass(targetClass),
-            findNodeShapesByTargetObjectsOf: predicate => this.shaclShapes.findNodeShapesByTargetObjectsOf(predicate),
-            findNodeShapesByLogicalBranch: branch => this.shaclShapes.findNodeShapesByLogicalBranch(branch),
-            findCompatibleNodeShapes: baseShape => this.formShapes?.getCompatibleNodeShapeTerms(baseShape) || [],
-            labelForTerm: term => this.shaclShapes.getLabel(term),
-            shapeResolver: resolver,
+            store,
+            dataStore: () => this.authoring.store,
         })
-        this.formShapes = new FormShapeRegistry(compiler, this.shaclShapes)
-        this.rootSelection = new FormRootSelection(store, this.shaclShapes, () => this.authoring.store)
         this.lists = this.shaclShapes.lists
         this.groups = this.shaclShapes.propertyGroupIds
     }

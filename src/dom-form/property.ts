@@ -12,7 +12,7 @@ import { PREFIX_SHACL, RDF_PREDICATE_TYPE } from '../shacl/namespace'
 import { termKey } from '../rdf'
 import type { ResourceRecord } from '../rdf'
 import { RokitButton, RokitCollapsible, RokitSelect } from '@ro-kit/ui-widgets'
-import { FormPropertyShape } from '../form-shape'
+import { FormPropertyShape } from '../form/model'
 import { UNAVAILABLE_ALTERNATIVE_BRANCH_MESSAGE } from './ui-messages'
 
 type AlternativePathAddAction =
@@ -130,7 +130,7 @@ export class ShaclProperty extends HTMLElement {
             if (isRdfNode(value) && referenceRequested) {
                 instance = createPropertyInstance(this.template, value, true, true)
                 resolved = true
-            } else if (value && this.template.config.formShapes.matchLogicalOption(options, value, this.template.config.lookup)) {
+            } else if (value && this.template.config.formGenerator.matchLogicalOption(options, value, this.template.config.lookup)) {
                 instance = createPropertyInstance(this.template, value, true)
                 resolved = true
             } 
@@ -268,7 +268,7 @@ export class ShaclProperty extends HTMLElement {
         else {
             for (const node of template.extendedShapes) {
                 // if this property has no sh:class but sh:node, then use the node shape's sh:targetClass to find protiential instances
-                const targetClasses = template.config.formShapes.getNodeShape(node)?.targetClasses || []
+                const targetClasses = template.config.formGenerator.getNodeShape(node)?.targetClasses || []
                 if (targetClasses.length > 0) {
                     return targetClasses[0] as NamedNode
                 }
@@ -284,7 +284,7 @@ export class ShaclProperty extends HTMLElement {
         }
         // property has node shape(s), so check if value conforms to any targetClass
         const targetClassesByShape = this.template.extendedShapes
-            .map(node => this.template.config.formShapes.getNodeShape(node)?.targetClasses || [])
+            .map(node => this.template.config.formGenerator.getNodeShape(node)?.targetClasses || [])
         if (targetClassesByShape.every(targetClasses => targetClasses.length === 0)) {
             // no shape declares a target class, so there is no class to discriminate on
             return true
@@ -560,13 +560,13 @@ export class ShaclProperty extends HTMLElement {
 
     private getNodeAuthoringLabel(template: ShaclPropertyTemplate): string {
         if (template.extendedShapes.length === 1) {
-            const label = template.config.formShapes.getNodeShape(template.extendedShapes[0])?.label
+            const label = template.config.formGenerator.getNodeShape(template.extendedShapes[0])?.label
             if (label) {
                 return label
             }
         }
         if (template.node) {
-            const label = template.config.formShapes.getNodeShape(template.node)?.label
+            const label = template.config.formGenerator.getNodeShape(template.node)?.label
             if (label) {
                 return label
             }
@@ -592,7 +592,7 @@ export class ShaclProperty extends HTMLElement {
             classes.set(directClass.value, directClass)
         }
         for (const shape of this.getReferenceShapeTerms(template)) {
-            const targetClasses = template.config.formShapes.getNodeShape(shape)?.targetClasses || []
+            const targetClasses = template.config.formGenerator.getNodeShape(shape)?.targetClasses || []
             for (const targetClass of targetClasses) {
                 classes.set(targetClass.value, targetClass as NamedNode)
             }
@@ -700,7 +700,7 @@ export function createPropertyInstance(template: ShaclPropertyTemplate, value?: 
     if (template.shaclOr?.length || template.shaclXone?.length) {
         const options = template.shaclOr?.length ? template.shaclOr : template.shaclXone as Term[]
         // an existing value already belongs to one branch: show that branch, not an empty selector
-        const matched = value ? template.config.formShapes.matchLogicalOption(options, value, template.config.lookup) : undefined
+        const matched = value ? template.config.formGenerator.matchLogicalOption(options, value, template.config.lookup) : undefined
         const branchTemplate = matched ? templateForLogicalOption(matched, template, template.config) : undefined
         if (branchTemplate) {
             return createPropertyInstance(branchTemplate, value, true, linked)

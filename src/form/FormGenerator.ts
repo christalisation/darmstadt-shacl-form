@@ -1,43 +1,284 @@
-import { DataFactory } from 'n3'
+import { DataFactory, Store } from 'n3'
 import { Literal, NamedNode, Term } from '@rdfjs/types'
 import {
     getAlternativePredicatePaths,
     getPredicatePath,
+    NodeShapeTerm,
     pathToString,
     ShaclConstraint,
     ShaclNodeShape,
     ShaclPropertyShape,
+    ShaclShapeRegistry,
     ShaclShapeResolver,
 } from '../shacl'
-import { PREFIX_RDF } from '../shacl/namespace'
-import { termKey } from '../rdf'
+import { DATA_GRAPH, DCTERMS_PREDICATE_CONFORMS_TO, PREFIX_RDF, RDF_PREDICATE_TYPE, SHACL_OBJECT_IRI, SHACL_PREDICATE_TARGET_CLASS } from '../shacl/namespace'
+import { QuadSource, termKey } from '../rdf'
 import { FormLogicalAlternative, FormNodeShape, FormPropertyShape, FormValueConstraints } from './model'
 
-export interface FormShapeCompilerOptions {
+export interface FormGeneratorOptions {
     languages: string[]
     prefixes?: Record<string, unknown>
-    resolveNodeShape: (id: Term) => ShaclNodeShape | undefined
-    findNodeShapeByTargetClass?: (targetClass: NamedNode) => Term | undefined
-    findNodeShapesByTargetObjectsOf?: (predicate: NamedNode) => Term[]
-    findNodeShapesByLogicalBranch?: (branch: Term) => Term[]
-    labelForTerm?: (term: Term) => string | undefined
-    shapeResolver?: ShaclShapeResolver
-    findCompatibleNodeShapes?: (baseShape: Term) => Term[]
+    /** The shapes store (and, when no data store is given, the data in the loaded-data graph). */
+    store: Store
+    /** The authored data, read in every graph. */
+    dataStore?: () => Store
+}
+
+export type RootShapeOptions = {
+    shapeSubject?: string | null,
+    valuesSubject?: string | null,
 }
 
 /**
- * Projects the SHACL Semantic Model into the Form Shape Model.
+ * Decides what the form shows, without building any DOM.
  *
- * The compiler keeps SHACL validation semantics separate from form-generation
- * policy: it exposes only the subset that this renderer can author
- * deterministically, while preserving logical and path structure for validation
- * and compatibility layers.
+ * It reads the SHACL semantic model and answers four questions:
+ * 1. what is the form of a node shape or property shape (`getNodeShape`,
+ *    `getPropertyShape`: the compiled FormNodeShape / FormPropertyShape, cached);
+ * 2. which shapes are the entry points of the form (`findRootNodeShapes`);
+ * 3. which branch of an sh:or / sh:xone an existing value belongs to
+ *    (`matchLogicalOption`, `matchNodeLogicalOption`);
+ * 4. how each SHACL constraint is projected (`applyConstraint`, section by
+ *    constraint kind).
+ *
+ * SHACL targets describe validation scope, not authoring entry points, so the
+ * root selection stays conservative. The cache holds every compilable
+ * NodeShape: root selection never removes shapes from it, because nested and
+ * logical resolution depend on the full set.
  */
-export class FormShapeCompiler {
-    constructor(private readonly options: FormShapeCompilerOptions) {}
+export class FormGenerator {
+    private readonly cache = new Map<string, FormNodeShape>()
+    private readonly propertyCache = new Map<string, FormPropertyShape>()
+    private readonly resolver: ShaclShapeResolver
+
+    constructor(
+        private readonly shaclShapes: ShaclShapeRegistry,
+        private readonly options: FormGeneratorOptions,
+    ) {
+        this.resolver = new ShaclShapeResolver({
+            resolveNodeShape: id => this.shaclShapes.getNodeShape(id),
+            resolvePropertyShape: id => this.shaclShapes.getPropertyShape(id),
+        })
+    }
+
+    // ---- 1. The form of a shape (cached) ----
+
+    getNodeShape(id: Term): FormNodeShape | undefined {
+        const key = termKey(id)
+        const cached = this.cache.get(key)
+        if (cached) {
+            return cached
+        }
+
+        const semanticShape = this.shaclShapes.getNodeShape(id)
+        if (!semanticShape) {
+            return undefined
+        }
+
+        const formShape = this.compileNodeShape(semanticShape)
+        this.cache.set(key, formShape)
+        for (const property of formShape.properties) {
+            this.propertyCache.set(termKey(property.id), property)
+        }
+        return formShape
+    }
+
+    getPropertyShape(propertyShape: Term): FormPropertyShape | undefined {
+        const key = termKey(propertyShape)
+        const cached = this.propertyCache.get(key)
+        if (cached) {
+            return cached
+        }
+
+        for (const nodeShape of this.shaclShapes.getNodeShapeSubjects()) {
+            const formShape = this.getNodeShape(nodeShape)
+            const property = formShape?.properties.find(property => termKey(property.id) === key)
+            if (property) {
+                this.propertyCache.set(key, property)
+                return property
+            }
+        }
+
+        try {
+            const semanticProperty = this.shaclShapes.parsePropertyShape(propertyShape)
+            const property = this.compilePropertyShape(semanticProperty)
+            this.propertyCache.set(key, property)
+            return property
+        } catch (error) {
+            console.warn(error)
+            return undefined
+        }
+    }
+
+    getCompatibleNodeShapeTerms(baseShape: Term): Term[] {
+        // Read the target classes from the semantic registry: compiling the
+        // base shape here would re-enter the compiler, which asks for compatible
+        // shapes while compiling, and never terminates on recursive shapes.
+        const baseClasses = this.shaclShapes.getTargetClasses(baseShape)
+        if (baseClasses.length === 0) {
+            return []
+        }
+
+        const candidates: Term[] = []
+        for (const candidateSubject of this.shaclShapes.getNodeShapeSubjects()) {
+            if (termKey(candidateSubject) === termKey(baseShape)) {
+                continue
+            }
+            const candidate = this.shaclShapes.getNodeShape(candidateSubject)
+            const candidateClasses = candidate?.targets.flatMap(target => target.kind === 'class' ? [target.class] : []) || []
+            if (candidateClasses.some(candidateClass =>
+                // A compatible shape is a more specific choice (proper subclass).
+                // A shape that targets the very same class is another view of the
+                // base shape, not an alternative to it.
+                baseClasses.some(baseClass => !candidateClass.equals(baseClass) && this.shaclShapes.isSubclassOf(candidateClass, baseClass))
+            )) {
+                candidates.push(candidateSubject)
+            }
+        }
+        return candidates
+    }
+
+    // ---- 2. Entry points of the form ----
+
+    private get data(): Store {
+        return this.options.dataStore ? this.options.dataStore() : this.options.store
+    }
+
+    private get dataGraph() {
+        return this.options.dataStore ? null : DATA_GRAPH
+    }
+
+    findRootNodeShapes(options: RootShapeOptions = {}): NodeShapeTerm[] {
+        const rootShapes: NodeShapeTerm[] = []
+
+        if (options.shapeSubject) {
+            const subjects = options.shapeSubject.split(' ').map(subject => subject.trim()).filter(Boolean)
+            for (const subjectIri of subjects) {
+                const subject = DataFactory.namedNode(subjectIri)
+                if (this.shaclShapes.isNodeShape(subject)) {
+                    rootShapes.push(subject)
+                } else {
+                    console.warn(`shapes graph does not contain requested root shape ${subjectIri}`)
+                }
+            }
+            return this.uniqueNodeShapes(rootShapes)
+        }
+
+        if (options.valuesSubject && this.data.countQuads(null, null, null, this.dataGraph) > 0) {
+            const valueSubject = DataFactory.namedNode(options.valuesSubject)
+            const valueSubjectTypes = [
+                ...this.data.getQuads(valueSubject, RDF_PREDICATE_TYPE, null, this.dataGraph),
+                ...this.data.getQuads(valueSubject, DCTERMS_PREDICATE_CONFORMS_TO, null, this.dataGraph),
+            ]
+
+            if (valueSubjectTypes.length === 0) {
+                console.warn(`value subject '${options.valuesSubject}' has neither ${RDF_PREDICATE_TYPE.id} nor ${DCTERMS_PREDICATE_CONFORMS_TO.id} statement`)
+            }
+
+            for (const valueSubjectType of valueSubjectTypes) {
+                if (this.shaclShapes.isNodeShape(valueSubjectType.object)) {
+                    rootShapes.push(valueSubjectType.object)
+                }
+            }
+
+            for (const valueSubjectType of valueSubjectTypes) {
+                const shapesForType = this.options.store.getQuads(null, SHACL_PREDICATE_TARGET_CLASS, valueSubjectType.object, null)
+                for (const shape of shapesForType) {
+                    if (this.shaclShapes.isNodeShape(shape.subject)) {
+                        rootShapes.push(shape.subject)
+                    }
+                }
+            }
+
+            if (rootShapes.length > 0) {
+                return this.uniqueNodeShapes(rootShapes)
+            }
+
+            console.error(`value subject '${options.valuesSubject}' has no shacl shape definition in the shapes graph`)
+            return []
+        }
+
+        return this.uniqueNodeShapes(this.shaclShapes.getNodeShapeSubjects())
+    }
+
+    private uniqueNodeShapes(nodes: NodeShapeTerm[]): NodeShapeTerm[] {
+        return [...new Map(nodes.map(node => [termKey(node), node])).values()]
+    }
+
+    // ---- 3. Which branch an existing value belongs to ----
+
+    /**
+     * The branch of a property-level sh:or / sh:xone that an existing value
+     * belongs to, or undefined. A literal belongs to the branch with its
+     * datatype. A typed node belongs to the branch whose sh:node shape targets
+     * one of its classes, or whose sh:class is one of them. An untyped node
+     * belongs to the branch whose sh:node shape describes data it already has,
+     * or else to a branch that asks for an IRI.
+     */
+    matchLogicalOption(options: Term[], value: Term, data: QuadSource): Term | undefined {
+        const types = value.termType === 'Literal' ? [] : data.getObjects(value, RDF_PREDICATE_TYPE, null)
+        for (const option of options) {
+            const conditions = this.branchConditions(option)
+            if (value.termType === 'Literal') {
+                if (conditions.datatype?.equals((value as Literal).datatype)) {
+                    return option
+                }
+            } else if (types.length > 0) {
+                const byNodeShape = conditions.nodeShapes.some(shape =>
+                    this.getNodeShape(shape)?.targetClasses.some(targetClass => types.some(type => targetClass.equals(type))))
+                if (byNodeShape || (conditions.class !== undefined && types.some(type => type.equals(conditions.class!)))) {
+                    return option
+                }
+            } else if (conditions.nodeShapes.some(shape => this.hasDataFor(shape, value, data)) || (conditions.nodeKind && conditions.nodeKind.equals(SHACL_OBJECT_IRI))) {
+                return option
+            }
+        }
+        return undefined
+    }
+
+    /**
+     * The properties of the branch of a node-level sh:or / sh:xone that an
+     * existing node belongs to: the first branch with a property the node
+     * already has data for. Empty when no branch fits.
+     */
+    matchNodeLogicalOption(options: Term[], value: Term, data: QuadSource): FormPropertyShape[] {
+        for (const option of options) {
+            const properties = this.getNodeShape(option)?.properties || []
+            if (properties.some(property => this.hasDataOn(property, value, data))) {
+                return properties
+            }
+        }
+        return []
+    }
+
+    /** What a branch asks of its value, read from the compiled node shape or property shape of the branch. */
+    private branchConditions(option: Term): { datatype?: NamedNode, class?: NamedNode, nodeKind?: NamedNode, nodeShapes: Term[] } {
+        const nodeShape = this.getNodeShape(option)
+        if (nodeShape) {
+            const { datatype, class: clazz, nodeKind } = nodeShape.valueConstraints
+            return { datatype, class: clazz, nodeKind, nodeShapes: nodeShape.referencedNodeShapes }
+        }
+        const propertyShape = this.getPropertyShape(option)
+        if (propertyShape) {
+            return { datatype: propertyShape.datatype, class: propertyShape.class, nodeKind: propertyShape.nodeKind, nodeShapes: propertyShape.nodeShapes }
+        }
+        return { nodeShapes: [] }
+    }
+
+    /** True when the value already has data for a property that the node shape describes. */
+    private hasDataFor(nodeShape: Term, value: Term, data: QuadSource): boolean {
+        return (this.getNodeShape(nodeShape)?.properties || []).some(property => this.hasDataOn(property, value, data))
+    }
+
+    private hasDataOn(property: FormPropertyShape, value: Term, data: QuadSource): boolean {
+        return [property.writablePath, ...(property.pathAlternatives || [])]
+            .some(path => path && data.countQuads(value, path, null, null) > 0)
+    }
+
+    // ---- 4. Projection of SHACL constraints into form semantics ----
 
     compileNodeShape(shape: ShaclNodeShape): FormNodeShape {
-        const effectiveShape = this.options.shapeResolver?.resolveEffectiveNodeShape(shape)
+        const effectiveShape = this.resolver.resolveEffectiveNodeShape(shape)
         const effectiveProperties = effectiveShape?.properties || shape.propertyShapes.map(property => ({
             property,
             sourceShapes: [shape.id],
@@ -96,15 +337,15 @@ export class FormShapeCompiler {
             this.applyConstraint(property, constraint)
         }
 
-        if (property.class && !property.nodeShape && this.options.findNodeShapeByTargetClass) {
-            property.nodeShape = this.options.findNodeShapeByTargetClass(property.class)
+        if (property.class && !property.nodeShape) {
+            property.nodeShape = this.shaclShapes.findNodeShapeByTargetClass(property.class)
             if (property.nodeShape) {
                 property.nodeShapes.push(property.nodeShape)
             }
         }
 
         if (property.nodeShape) {
-            property.compatibleNodeShapes = this.options.findCompatibleNodeShapes?.(property.nodeShape) || []
+            property.compatibleNodeShapes = this.getCompatibleNodeShapeTerms(property.nodeShape)
         }
         // A value must conform to every sh:node shape, so each one contributes:
         // structural shapes as nested forms of the same value node, value-only
@@ -282,11 +523,11 @@ export class FormShapeCompiler {
     }
 
     private mergeValueNodeShapeConstraints(property: FormPropertyShape, nodeShapeId: Term): void {
-        const nodeShape = this.options.resolveNodeShape(nodeShapeId)
+        const nodeShape = this.shaclShapes.getNodeShape(nodeShapeId)
         if (!nodeShape) {
             return
         }
-        const effectiveShape = this.options.shapeResolver?.resolveEffectiveNodeShape(nodeShape) || nodeShape
+        const effectiveShape = this.resolver.resolveEffectiveNodeShape(nodeShape) || nodeShape
         // Value-only NodeShapes constrain the property value; they should not
         // create empty nested forms.
         for (const constraint of effectiveShape.constraints) {
@@ -295,7 +536,7 @@ export class FormShapeCompiler {
     }
 
     private findValueNodeShapesByTargetObjectsOf(property: FormPropertyShape): Term[] {
-        if (!property.writablePath || !this.options.findNodeShapesByTargetObjectsOf) {
+        if (!property.writablePath) {
             return []
         }
 
@@ -305,7 +546,7 @@ export class FormShapeCompiler {
             ...this.composedValueNodeShapeTerms(property).map(shape => termKey(shape)),
         ])
 
-        return this.options.findNodeShapesByTargetObjectsOf(property.writablePath)
+        return this.shaclShapes.findNodeShapesByTargetObjectsOf(property.writablePath)
             .filter(shape => !locallyDeclared.has(termKey(shape)))
     }
 
@@ -313,7 +554,7 @@ export class FormShapeCompiler {
         const shapes: Term[] = []
         for (const alternative of property.logicalAlternatives) {
             for (const branch of alternative.shapes) {
-                shapes.push(...this.options.findNodeShapesByLogicalBranch?.(branch) || [])
+                shapes.push(...this.shaclShapes.findNodeShapesByLogicalBranch(branch))
             }
         }
         return shapes.filter(shape => this.hasRenderableNodeShapeContent(shape))
@@ -321,21 +562,21 @@ export class FormShapeCompiler {
 
     private composedValueNodeShapeTerms(property: FormPropertyShape): Term[] {
         return property.nodeShapes.flatMap(nodeShapeId => {
-            const nodeShape = this.options.resolveNodeShape(nodeShapeId)
+            const nodeShape = this.shaclShapes.getNodeShape(nodeShapeId)
             return nodeShape
-                ? this.options.shapeResolver?.resolveEffectiveNodeShape(nodeShape).composedNodeShapes || []
+                ? this.resolver.resolveEffectiveNodeShape(nodeShape).composedNodeShapes || []
                 : []
         })
     }
 
-    private hasRenderableNodeShapeContent(nodeShapeId: Term, visited = new Set<string>()): boolean {
+    hasRenderableNodeShapeContent(nodeShapeId: Term, visited = new Set<string>()): boolean {
         const key = termKey(nodeShapeId)
         if (visited.has(key)) {
             return false
         }
         visited.add(key)
 
-        const nodeShape = this.options.resolveNodeShape(nodeShapeId)
+        const nodeShape = this.shaclShapes.getNodeShape(nodeShapeId)
         if (!nodeShape) {
             return false
         }
@@ -379,7 +620,7 @@ export class FormShapeCompiler {
             }
         }
 
-        return this.options.labelForTerm?.(path) || this.fallbackLabel(path)
+        return this.shaclShapes.getLabel(path) || this.fallbackLabel(path)
     }
 
     private findAlternativePathBranch(path: NamedNode, siblings: ShaclPropertyShape[]): ShaclPropertyShape | undefined {
@@ -395,7 +636,7 @@ export class FormShapeCompiler {
     }
 
     private createTargetObjectsOfAlternativeBranch(path: NamedNode, parent: ShaclPropertyShape): ShaclPropertyShape | undefined {
-        if (!this.options.findNodeShapesByTargetObjectsOf?.(path).length) {
+        if (!this.shaclShapes.findNodeShapesByTargetObjectsOf(path).length) {
             return undefined
         }
 
