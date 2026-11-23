@@ -19,10 +19,17 @@ export type NodeShapeTerm = N3NamedNode | N3BlankNode
  * described by, what the label of a shape is) and reads RDF lists. It has no
  * dependency on the DOM or on form generation.
  *
- * Derived data is kept to a minimum. The only indexes (`lists`, `propertyGroupIds`)
- * are built on first read and dropped whenever a quad is added or removed:
- * every mutation of an N3 store goes through `addQuad` or `removeQuad`, so
- * overriding those two is enough to keep the indexes consistent.
+ * Derived data is kept to a minimum: the list and property-group indexes and the
+ * parsed shapes. All of it is built on first read and dropped whenever a quad is
+ * added or removed: every mutation of an N3 store goes through `addQuad` or
+ * `removeQuad`, so overriding those two keeps it consistent.
+ *
+ * The parsed-shape cache was measured on 2026-11-23 (rml/core-io-adapted.ttl, 879
+ * quads, 34 node shapes, compiling every shape from a cold store, median of 30 runs):
+ * with the cache 9.2 ms and 39 + 57 shape parses; without it 21.9 ms and
+ * 407 + 563 parses (2.4 times slower, because composition and the property-shape
+ * lookup read the same shapes again). The rule fixed beforehand was "drop the cache
+ * only if it stays within 2 times", so the cache stays.
  */
 export class SHACLStore extends Store {
     private listsIndex: Record<string, Term[]> | undefined

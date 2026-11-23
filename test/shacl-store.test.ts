@@ -230,6 +230,16 @@ describe('SHACL store: derived data follows the quads', () => {
         expect(store.propertyGroupIds).toEqual([`${EX}Main`])
     })
 
+    it('re-reads a parsed shape after a quad changes it', () => {
+        const { store } = shapes(`ex:Shape a sh:NodeShape ; sh:property [ sh:path ex:one ] .`)
+        expect(store.getNodeShape(ex('Shape'))?.propertyShapes).toHaveLength(1)
+
+        store.addQuad(DataFactory.quad(ex('Shape'), DataFactory.namedNode(`${SH}property`), DataFactory.blankNode('two')))
+        store.addQuad(DataFactory.quad(DataFactory.blankNode('two'), DataFactory.namedNode(`${SH}path`), ex('two')))
+
+        expect(store.getNodeShape(ex('Shape'))?.propertyShapes).toHaveLength(2)
+    })
+
     it('answers queries about quads added after the store was created', () => {
         const store = new SHACLStore()
         expect(store.getNodeShapeSubjects()).toEqual([])
