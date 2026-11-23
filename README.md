@@ -67,8 +67,10 @@ SHACL Shapes Graph
 Important source directories:
 
 - [`src/rdf/`](src/rdf/) - generic RDF parsing/reading helpers.
-- [`src/shacl/`](src/shacl/) - SHACL semantic records, parser, path model,
-  shape registry and effective-shape resolver.
+- [`src/shacl/`](src/shacl/) - `SHACLStore` (an N3 store with SHACL queries,
+  RDF lists, the parsed shape records, effective-shape composition and
+  SHACL-SHACL validation of the shapes graph), the record types and the
+  namespaces.
 - [`src/form/`](src/form/) - `FormGenerator`: form-oriented projection of SHACL
   semantics, root-selection policy and branch matching (no DOM).
 - [`src/dom-form/`](src/dom-form/) - current DOM-backed authoring/rendering
