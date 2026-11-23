@@ -400,6 +400,20 @@ export class FormGenerator {
         return property
     }
 
+    /**
+     * What the form does with each constraint of a property shape:
+     * - datatype, nodeKind, class, languageIn, in, hasValue: choose and
+     *   configure the value editor (number, date, list, language-tagged text,
+     *   fixed value, reference to an existing instance of a class);
+     * - minCount, maxCount: decide how many values the author can add (and
+     *   whether the field is marked required);
+     * - minLength, maxLength, min/maxInclusive, min/maxExclusive, pattern:
+     *   attributes of the editor; SHACL validation stays authoritative;
+     * - node, and: the value is a nested node, edited by a nested form;
+     * - or, xone: the author picks one alternative (a selector), kept per kind;
+     * - qualifiedValueShape: a value shape that also gives the counts.
+     * Constraints not listed here are left to validation only.
+     */
     private applyConstraint(property: FormPropertyShape, constraint: ShaclConstraint): void {
         switch (constraint.kind) {
             case 'datatype':

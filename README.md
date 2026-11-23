@@ -69,8 +69,8 @@ Important source directories:
 - [`src/rdf/`](src/rdf/) - generic RDF parsing/reading helpers.
 - [`src/shacl/`](src/shacl/) - SHACL semantic records, parser, path model,
   shape registry and effective-shape resolver.
-- [`src/form-shape/`](src/form-shape/) - form-oriented projection of SHACL
-  semantics and root-selection policy.
+- [`src/form/`](src/form/) - `FormGenerator`: form-oriented projection of SHACL
+  semantics, root-selection policy and branch matching (no DOM).
 - [`src/dom-form/`](src/dom-form/) - current DOM-backed authoring/rendering
   implementation.
 - [`src/themes/`](src/themes/) and [`src/plugins/`](src/plugins/) - presentation
