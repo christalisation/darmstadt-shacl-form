@@ -38,6 +38,8 @@ export interface FormNodeShape {
     valueConstraints: FormValueConstraints
     properties: FormPropertyShape[]
     composedNodeShapes: Term[]
+    /** The shapes this shape names with its own sh:node (not those that come from sh:and). */
+    referencedNodeShapes: Term[]
     logicalAlternatives: FormLogicalAlternative[]
 }
 

@@ -1,91 +1,17 @@
-import { BlankNode, Literal, NamedNode, Quad, DataFactory } from 'n3'
+import { BlankNode, Literal, NamedNode, DataFactory } from 'n3'
 import { Term } from '@rdfjs/types'
-import { OWL_PREDICATE_IMPORTS, PREFIX_DASH, PREFIX_OA, PREFIX_RDF, PREFIX_SHACL, SHACL_PREDICATE_CLASS, SHACL_PREDICATE_TARGET_CLASS } from '../shacl/namespace'
 import { Config } from '../config'
-import { findLabel, prioritizeByLanguage, removePrefixes } from '../util'
+import { removePrefixes } from '../util'
 import { ShaclNode } from './node'
-import { getAlternativePredicatePaths, getPredicatePath, pathToString, ShaclPath } from '../shacl'
+import { ShaclPath } from '../shacl'
 import { FormPropertyShape, FormValueConstraints, hasFormValueConstraints } from '../form-shape'
-
-const mappers: Record<string, (template: ShaclPropertyTemplate, term: Term) => void> = {
-    [`${PREFIX_SHACL}name`]:         (template, term) => { const literal = term as Literal; template.name = prioritizeByLanguage(template.config.languages, template.name, literal) },
-    [`${PREFIX_SHACL}description`]:  (template, term) => { const literal = term as Literal; template.description = prioritizeByLanguage(template.config.languages, template.description, literal) },
-    [`${PREFIX_SHACL}path`]:         (template, term) => { template.setPath(term) },
-    [`${PREFIX_SHACL}node`]:         (template, term) => { template.node = toNodeShapeReference(term) },
-    [`${PREFIX_SHACL}datatype`]:     (template, term) => { template.datatype = term as NamedNode },
-    [`${PREFIX_SHACL}nodeKind`]:     (template, term) => { template.nodeKind = term as NamedNode },
-    [`${PREFIX_SHACL}minCount`]:     (template, term) => { template.minCount = parseInt(term.value) },
-    [`${PREFIX_SHACL}maxCount`]:     (template, term) => { template.maxCount = parseInt(term.value) },
-    [`${PREFIX_SHACL}minLength`]:    (template, term) => { template.minLength = parseInt(term.value) },
-    [`${PREFIX_SHACL}maxLength`]:    (template, term) => { template.maxLength = parseInt(term.value) },
-    [`${PREFIX_SHACL}minInclusive`]: (template, term) => { template.minInclusive = Number(term.value) },
-    [`${PREFIX_SHACL}maxInclusive`]: (template, term) => { template.maxInclusive = Number(term.value) },
-    [`${PREFIX_SHACL}minExclusive`]: (template, term) => { template.minExclusive = Number(term.value) },
-    [`${PREFIX_SHACL}maxExclusive`]: (template, term) => { template.maxExclusive = Number(term.value) },
-    [`${PREFIX_SHACL}pattern`]:      (template, term) => { template.pattern = term.value },
-    [`${PREFIX_SHACL}order`]:        (template, term) => { template.order = parseInt(term.value) },
-    [`${PREFIX_DASH}singleLine`]:    (template, term) => { template.singleLine = term.value === 'true' },
-    [`${PREFIX_DASH}readonly`]:      (template, term) => { template.readonly = term.value === 'true' },
-    [`${PREFIX_OA}styleClass`]:      (template, term) => { template.cssClass = term.value },
-    [`${PREFIX_SHACL}and`]:          (template, term) => { template.shaclAnd = term.value },
-    [`${PREFIX_SHACL}in`]:           (template, term) => { template.shaclIn = term.value },
-    // sh:datatype might be undefined, but sh:languageIn defined. this is undesired. the spec says, that strings without a lang tag are not valid if sh:languageIn is set. but the shacl validator accepts these as valid. to prevent this, we just set the datatype here to 'langString'.
-    [`${PREFIX_SHACL}languageIn`]:   (template, term) => { template.languageIn = template.config.lists[term.value]; template.datatype = DataFactory.namedNode(PREFIX_RDF + 'langString') },
-    [`${PREFIX_SHACL}defaultValue`]: (template, term) => { template.defaultValue = term },
-    [`${PREFIX_SHACL}hasValue`]:     (template, term) => { template.hasValue = term },
-    [`${PREFIX_SHACL}qualifiedValueShape`]:     (template, term) => { template.qualifiedValueShape = term },
-    [`${PREFIX_SHACL}qualifiedMinCount`]: (template, term) => { template.minCount = parseInt(term.value) },
-    [`${PREFIX_SHACL}qualifiedMaxCount`]: (template, term) => { template.maxCount = parseInt(term.value) },
-    [OWL_PREDICATE_IMPORTS.id]:      (template, term) => { template.owlImports.push(term as NamedNode) },
-    [SHACL_PREDICATE_CLASS.id]:      (template, term) => {
-        template.class = term as NamedNode
-        // try to find node shape that has requested target class
-        const nodeShapes = template.config.store.getSubjects(SHACL_PREDICATE_TARGET_CLASS, term, null)
-        if (nodeShapes.length > 0) {
-            template.node = nodeShapes[0] as NamedNode | BlankNode
-        }
-    },
-    [`${PREFIX_SHACL}or`]:           (template, term) => {
-        const list = template.config.lists[term.value]
-        if (list?.length) {
-            template.shaclOr = list
-        } else {
-            console.error('list for sh:or not found:', term.value, 'existing lists:', template.config.lists)
-        }
-    },
-    [`${PREFIX_SHACL}xone`]:           (template, term) => {
-        const list = template.config.lists[term.value]
-        if (list?.length) {
-            template.shaclXone = list
-        } else {
-            console.error('list for sh:xone not found:', term.value, 'existing lists:', template.config.lists)
-        }
-    }
-}
-
-const valueNodeConstraintPredicates = new Set<string>([
-    `${PREFIX_SHACL}datatype`,
-    `${PREFIX_SHACL}nodeKind`,
-    `${PREFIX_SHACL}minLength`,
-    `${PREFIX_SHACL}maxLength`,
-    `${PREFIX_SHACL}minInclusive`,
-    `${PREFIX_SHACL}maxInclusive`,
-    `${PREFIX_SHACL}minExclusive`,
-    `${PREFIX_SHACL}maxExclusive`,
-    `${PREFIX_SHACL}pattern`,
-    `${PREFIX_SHACL}in`,
-    `${PREFIX_SHACL}languageIn`,
-    `${PREFIX_SHACL}defaultValue`,
-    `${PREFIX_SHACL}hasValue`,
-])
 
 /**
  * DOM-form rendering adapter for a FormPropertyShape.
  *
- * Themes and ShaclProperty still consume this historical template object. New
- * form semantics should arrive through FormPropertyShape; raw SHACL quad
- * parsing remains only as a compatibility fallback and for non-core
- * presentation extensions.
+ * Themes, plugins and ShaclProperty consume this object (it is part of the
+ * public plugin API). Every form semantic comes from the FormPropertyShape it
+ * is built from: nothing here reads the shapes graph.
  */
 export class ShaclPropertyTemplate {
     id: Term | undefined
@@ -115,8 +41,6 @@ export class ShaclPropertyTemplate {
     pattern: string | undefined
     order: number | undefined
     nodeKind: NamedNode | undefined
-    shaclAnd: string | undefined
-    shaclIn: string | undefined
     shaclInValues: Term[] | undefined
     shaclOr: Term[] | undefined
     shaclXone: Term[] | undefined
@@ -132,29 +56,14 @@ export class ShaclPropertyTemplate {
     /** All node-shape constraints relevant to this property value, including value-only shapes. */
     valueNodeShapes: Array<NamedNode | BlankNode>  = []
 
-    static fromFormPropertyShape(shape: FormPropertyShape, parent: ShaclNode, config: Config): ShaclPropertyTemplate {
-        return new ShaclPropertyTemplate(config.store.getQuads(shape.id, null, null, null), parent, config, shape)
-    }
-
-    constructor(quads: Quad[], parent: ShaclNode, config: Config, formShape?: FormPropertyShape) {
-        this.id = formShape?.id || quads[0]?.subject
+    constructor(formShape: FormPropertyShape, parent: ShaclNode, config: Config) {
+        this.id = formShape.id
         this.parent = parent
         this.config = config
-        const compiledShape = formShape || (this.id ? config.formShapes.getPropertyShape(this.id) : undefined)
-        if (compiledShape) {
-            this.applyFormPropertyShape(compiledShape)
-        } else {
-            this.merge(quads)
-            if (this.qualifiedValueShape) {
-                this.merge(config.store.getQuads(this.qualifiedValueShape, null, null, null))
-            }
-        }
+        this.applyFormPropertyShape(formShape)
     }
 
-    /**
-     * Temporary compatibility adapter: the rendering layer still consumes
-     * ShaclPropertyTemplate, but form semantics now come from FormPropertyShape.
-     */
+    /** Copies the form semantics of a FormPropertyShape into the fields themes and plugins read. */
     private applyFormPropertyShape(shape: FormPropertyShape): void {
         this.id = shape.id
         this.label = shape.label
@@ -218,91 +127,6 @@ export class ShaclPropertyTemplate {
         }
     }
 
-    merge(quads: Quad[]): ShaclPropertyTemplate {
-        // TODO: temporary legacy fallback for property shapes that cannot yet be
-        // compiled to FormPropertyShape. Normal rendering paths should reach
-        // this class through applyFormPropertyShape instead.
-        for (const quad of quads) {
-            mappers[quad.predicate.id]?.call(this, this, quad.object)
-        }
-        // provide best fitting label for UI
-        this.label = this.name?.value || findLabel(quads, this.config.languages)
-        if (!this.label && !this.shaclAnd) {
-            if (this.pathAlternatives?.length) {
-                this.label = this.pathAlternatives.map(path => removePrefixes(path, this.config.prefixes)).join(' / ')
-            } else {
-                this.label = this.path ? removePrefixes(this.path, this.config.prefixes) : 'unknown'
-            }
-        }
-        // register structural node shapes, or absorb value-shape constraints
-        if (this.node) {
-            if (this.config.formShapes.hasRenderableNodeShapeContent(this.node)) {
-                this.addExtendedShape(this.node)
-            } else {
-                this.mergeValueNodeShapeConstraints(this.node)
-            }
-        }
-        if (this.shaclAnd) {
-            const list = this.config.lists[this.shaclAnd]
-            if (list?.length) {
-                for (const node of list) {
-                    const reference = toNodeShapeReference(node)
-                    if (reference) {
-                        this.addExtendedShape(reference)
-                    }
-                }
-            }
-        }
-        return this
-    }
-
-    private addExtendedShape(node: NamedNode | BlankNode): void {
-        if (!this.extendedShapes.some(shape => shape.termType === node.termType && shape.value === node.value)) {
-            this.extendedShapes.push(node)
-        }
-        if (!this.valueNodeShapes.some(shape => shape.termType === node.termType && shape.value === node.value)) {
-            this.valueNodeShapes.push(node)
-        }
-    }
-
-    private mergeValueNodeShapeConstraints(node: NamedNode | BlankNode): void {
-        // TODO: temporary legacy fallback. Value-only sh:node constraints are
-        // projected by FormShapeCompiler on the normal FormPropertyShape path.
-        for (const quad of this.config.store.getQuads(node, null, null, null)) {
-            if (valueNodeConstraintPredicates.has(quad.predicate.id)) {
-                mappers[quad.predicate.id]?.call(this, this, quad.object)
-            }
-        }
-    }
-
-    setPath(term: Term) {
-        const path = this.id ? this.config.shaclShapes.getPath(this.id) : undefined
-        this.pathExpression = path
-
-        if (!path) {
-            this.path = term.termType === 'NamedNode' ? term.value : undefined
-            return
-        }
-
-        const predicate = getPredicatePath(path)
-        if (predicate) {
-            this.path = predicate.value
-            return
-        }
-
-        const alternatives = getAlternativePredicatePaths(path)
-        if (alternatives) {
-            this.pathAlternatives = alternatives.map(alternative => alternative.value)
-            this.pathAlternativeLabels = Object.fromEntries(
-                this.pathAlternatives.map(path => [path, this.findAlternativePathLabel(path)])
-            )
-            this.path = this.pathAlternatives[0]
-            return
-        }
-
-        console.warn(`unsupported SHACL property path ignored: ${pathToString(path)}`)
-    }
-
     getPathLabel(path: string): string {
         return this.pathAlternativeLabels[path] || removePrefixes(path, this.config.prefixes)
     }
@@ -315,7 +139,7 @@ export class ShaclPropertyTemplate {
     createTemplateForAlternativePath(path: string): ShaclPropertyTemplate | undefined {
         const branchShape = this.pathAlternativeBranches[path]
         if (branchShape) {
-            const template = new ShaclPropertyTemplate(this.config.store.getQuads(branchShape.id, null, null, null), this.parent, this.config, branchShape)
+            const template = new ShaclPropertyTemplate(branchShape, this.parent, this.config)
             template.path = path
             template.pathExpression = branchShape.path || template.pathExpression
             template.minCount = this.minCount
@@ -358,19 +182,7 @@ export class ShaclPropertyTemplate {
             template.ensureLogicalOptionLabel(fallbackLabel)
             return template
         }
-
-        const quads = this.config.store.getQuads(option, null, null, null)
-        if (!quads.length) {
-            return undefined
-        }
-
-        // TODO: temporary legacy fallback for anonymous logical value-shape
-        // branches that are not yet exposed as Form Shape branch projections.
-        const template = this.cloneForLogicalOption().merge(quads)
-        template.ensureLogicalOptionLabel(fallbackLabel)
-        template.path = this.path
-        template.pathExpression = this.pathExpression
-        return template
+        return undefined
     }
 
     private cloneForLogicalOption(): ShaclPropertyTemplate {
@@ -386,7 +198,6 @@ export class ShaclPropertyTemplate {
         template.pathAlternativeBranches = {}
         template.extendedShapes = []
         template.valueNodeShapes = []
-        template.shaclAnd = undefined
         template.shaclOr = undefined
         template.shaclXone = undefined
         return template
@@ -428,33 +239,6 @@ export class ShaclPropertyTemplate {
         this.shaclInValues = constraints.shaclIn ? [...constraints.shaclIn] : undefined
         this.languageIn = constraints.languageIn ? [...constraints.languageIn] : undefined
         this.hasValue = constraints.hasValue
-    }
-
-    private findAlternativePathLabel(path: string): string {
-        const propertyShape = this.findSiblingPropertyShapeByPath(path)
-        if (propertyShape) {
-            const label = this.config.shaclShapes.getLabel(propertyShape)
-            if (label) {
-                return label
-            }
-        }
-
-        const predicateLabel = this.config.shaclShapes.getLabel(DataFactory.namedNode(path))
-        return predicateLabel || removePrefixes(path, this.config.prefixes)
-    }
-
-    private findSiblingPropertyShapeByPath(path: string): Term | undefined {
-        for (const propertyShape of this.config.shaclShapes.getPropertyShapes(this.parent.shaclSubject)) {
-            if (this.id?.termType === propertyShape.termType && this.id.value === propertyShape.value) {
-                continue
-            }
-
-            const siblingPath = this.config.shaclShapes.getPath(propertyShape)
-            const siblingPredicate = siblingPath ? getPredicatePath(siblingPath) : undefined
-            if (siblingPredicate?.value === path) {
-                return propertyShape
-            }
-        }
     }
 
     clone(): ShaclPropertyTemplate {

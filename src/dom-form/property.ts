@@ -1,7 +1,7 @@
 import { BlankNode, DataFactory, Literal, NamedNode, Quad, Store } from 'n3'
 import { Term } from '@rdfjs/types'
 import { ShaclNode } from './node'
-import { createAlternativePathConstraint, createShaclOrConstraint, matchLogicalOption, templateForLogicalOption } from './constraints'
+import { createAlternativePathConstraint, createShaclOrConstraint, templateForLogicalOption } from './constraints'
 import { findInstancesOf, focusFirstInputElement } from '../util'
 import { Config } from '../config'
 import { ShaclPropertyTemplate } from './property-template'
@@ -39,11 +39,9 @@ export class ShaclProperty extends HTMLElement {
     addButton: RokitSelect | undefined
     container: HTMLElement
 
-    constructor(shaclSubject: BlankNode | NamedNode, parent: ShaclNode, config: Config, valueSubject?: NamedNode | BlankNode, formShape?: FormPropertyShape) {
+    constructor(formShape: FormPropertyShape, parent: ShaclNode, config: Config, valueSubject?: NamedNode | BlankNode) {
         super()
-        this.template = formShape
-            ? ShaclPropertyTemplate.fromFormPropertyShape(formShape, parent, config)
-            : new ShaclPropertyTemplate(config.store.getQuads(shaclSubject, null, null, null), parent, config)
+        this.template = new ShaclPropertyTemplate(formShape, parent, config)
         this.container = this
         if (this.template.extendedShapes.length && this.template.config.attributes.collapse !== null && (!this.template.maxCount || this.template.maxCount > 1)) {
             // Use standard HTML <details> instead of RokitCollapsible
@@ -132,7 +130,7 @@ export class ShaclProperty extends HTMLElement {
             if (isRdfNode(value) && referenceRequested) {
                 instance = createPropertyInstance(this.template, value, true, true)
                 resolved = true
-            } else if (value && matchLogicalOption(options, value, this.template.config)) {
+            } else if (value && this.template.config.formShapes.matchLogicalOption(options, value, this.template.config.lookup)) {
                 instance = createPropertyInstance(this.template, value, true)
                 resolved = true
             } 
@@ -702,7 +700,7 @@ export function createPropertyInstance(template: ShaclPropertyTemplate, value?: 
     if (template.shaclOr?.length || template.shaclXone?.length) {
         const options = template.shaclOr?.length ? template.shaclOr : template.shaclXone as Term[]
         // an existing value already belongs to one branch: show that branch, not an empty selector
-        const matched = value ? matchLogicalOption(options, value, template.config) : undefined
+        const matched = value ? template.config.formShapes.matchLogicalOption(options, value, template.config.lookup) : undefined
         const branchTemplate = matched ? templateForLogicalOption(matched, template, template.config) : undefined
         if (branchTemplate) {
             return createPropertyInstance(branchTemplate, value, true, linked)

@@ -58,6 +58,7 @@ export class FormShapeCompiler {
             targetClasses: shape.targets.flatMap(target => target.kind === 'class' ? [target.class] : []),
             valueConstraints: this.compileValueConstraints(effectiveShape?.constraints || shape.constraints),
             properties,
+            referencedNodeShapes: this.uniqueTerms(shape.constraints.flatMap(constraint => constraint.kind === 'node' ? [constraint.shape] : [])),
             composedNodeShapes: effectiveShape?.composedNodeShapes || this.composedNodeShapes(shape.constraints),
             logicalAlternatives: this.logicalAlternatives(effectiveShape?.constraints || shape.constraints),
         }

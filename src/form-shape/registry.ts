@@ -1,8 +1,10 @@
-import { Term } from '@rdfjs/types'
+import { Literal, NamedNode, Term } from '@rdfjs/types'
 import { termKey } from '../rdf'
-import { getAlternativePredicatePaths, getPredicatePath, ShaclShapeRegistry } from '../shacl'
+import { ShaclShapeRegistry } from '../shacl'
 import { FormShapeCompiler } from './compiler'
 import { FormNodeShape, FormPropertyShape } from './model'
+import { QuadSource } from '../rdf'
+import { RDF_PREDICATE_TYPE, SHACL_OBJECT_IRI } from '../shacl/namespace'
 
 /**
  * Lazy cache of compiled FormNodeShapes.
@@ -40,18 +42,6 @@ export class FormShapeRegistry {
         return formShape
     }
 
-    getNodeShapes(): FormNodeShape[] {
-        return [...this.cache.values()]
-    }
-
-    getAllNodeShapes(): FormNodeShape[] {
-        return this.shaclShapes.getNodeShapeSubjects()
-            .flatMap(subject => {
-                const formShape = this.getNodeShape(subject)
-                return formShape ? [formShape] : []
-            })
-    }
-
     getPropertyShape(propertyShape: Term): FormPropertyShape | undefined {
         const key = termKey(propertyShape)
         const cached = this.propertyCache.get(key)
@@ -77,14 +67,6 @@ export class FormShapeRegistry {
             console.warn(error)
             return undefined
         }
-    }
-
-    getCompatibleNodeShapes(baseShape: Term): FormNodeShape[] {
-        return this.getCompatibleNodeShapeTerms(baseShape)
-            .flatMap(shape => {
-                const formShape = this.getNodeShape(shape)
-                return formShape ? [formShape] : []
-            })
     }
 
     getCompatibleNodeShapeTerms(baseShape: Term): Term[] {
@@ -115,34 +97,81 @@ export class FormShapeRegistry {
         return candidates
     }
 
+    /** The property shapes of a node shape that the form renders, in order. */
     getRenderablePropertyShapeTerms(nodeShape: Term): Term[] {
-        const formShape = this.getNodeShape(nodeShape)
-        if (formShape) {
-            return formShape.properties.map(property => property.id)
-        }
-
-        const propertyShapes = this.shaclShapes.getPropertyShapes(nodeShape)
-        const pathsCoveredByAlternative = new Set<string>()
-
-        for (const propertyShape of propertyShapes) {
-            const path = this.shaclShapes.getPath(propertyShape)
-            if (path) {
-                const alternatives = getAlternativePredicatePaths(path)
-                for (const alternative of alternatives || []) {
-                    pathsCoveredByAlternative.add(alternative.value)
-                }
-            }
-        }
-
-        return propertyShapes.filter(propertyShape => {
-            const path = this.shaclShapes.getPath(propertyShape)
-            const predicatePath = path ? getPredicatePath(path) : undefined
-            return !predicatePath || !pathsCoveredByAlternative.has(predicatePath.value)
-        })
+        return this.getNodeShape(nodeShape)?.properties.map(property => property.id) || []
     }
 
     hasRenderableNodeShapeContent(nodeShape: Term): boolean {
         return Boolean(this.getNodeShape(nodeShape)?.properties.length)
+    }
+
+    /**
+     * The branch of a property-level sh:or / sh:xone that an existing value
+     * belongs to, or undefined. A literal belongs to the branch with its
+     * datatype. A typed node belongs to the branch whose sh:node shape targets
+     * one of its classes, or whose sh:class is one of them. An untyped node
+     * belongs to the branch whose sh:node shape describes data it already has,
+     * or else to a branch that asks for an IRI.
+     */
+    matchLogicalOption(options: Term[], value: Term, data: QuadSource): Term | undefined {
+        const types = value.termType === 'Literal' ? [] : data.getObjects(value, RDF_PREDICATE_TYPE, null)
+        for (const option of options) {
+            const conditions = this.branchConditions(option)
+            if (value.termType === 'Literal') {
+                if (conditions.datatype?.equals((value as Literal).datatype)) {
+                    return option
+                }
+            } else if (types.length > 0) {
+                const byNodeShape = conditions.nodeShapes.some(shape =>
+                    this.getNodeShape(shape)?.targetClasses.some(targetClass => types.some(type => targetClass.equals(type))))
+                if (byNodeShape || (conditions.class !== undefined && types.some(type => type.equals(conditions.class!)))) {
+                    return option
+                }
+            } else if (conditions.nodeShapes.some(shape => this.hasDataFor(shape, value, data)) || (conditions.nodeKind && conditions.nodeKind.equals(SHACL_OBJECT_IRI))) {
+                return option
+            }
+        }
+        return undefined
+    }
+
+    /**
+     * The properties of the branch of a node-level sh:or / sh:xone that an
+     * existing node belongs to: the first branch with a property the node
+     * already has data for. Empty when no branch fits.
+     */
+    matchNodeLogicalOption(options: Term[], value: Term, data: QuadSource): FormPropertyShape[] {
+        for (const option of options) {
+            const properties = this.getNodeShape(option)?.properties || []
+            if (properties.some(property => this.hasDataOn(property, value, data))) {
+                return properties
+            }
+        }
+        return []
+    }
+
+    /** What a branch asks of its value, read from the compiled node shape or property shape of the branch. */
+    private branchConditions(option: Term): { datatype?: NamedNode, class?: NamedNode, nodeKind?: NamedNode, nodeShapes: Term[] } {
+        const nodeShape = this.getNodeShape(option)
+        if (nodeShape) {
+            const { datatype, class: clazz, nodeKind } = nodeShape.valueConstraints
+            return { datatype, class: clazz, nodeKind, nodeShapes: nodeShape.referencedNodeShapes }
+        }
+        const propertyShape = this.getPropertyShape(option)
+        if (propertyShape) {
+            return { datatype: propertyShape.datatype, class: propertyShape.class, nodeKind: propertyShape.nodeKind, nodeShapes: propertyShape.nodeShapes }
+        }
+        return { nodeShapes: [] }
+    }
+
+    /** True when the value already has data for a property that the node shape describes. */
+    private hasDataFor(nodeShape: Term, value: Term, data: QuadSource): boolean {
+        return (this.getNodeShape(nodeShape)?.properties || []).some(property => this.hasDataOn(property, value, data))
+    }
+
+    private hasDataOn(property: FormPropertyShape, value: Term, data: QuadSource): boolean {
+        return [property.writablePath, ...(property.pathAlternatives || [])]
+            .some(path => path && data.countQuads(value, path, null, null) > 0)
     }
 
     clear(): void {

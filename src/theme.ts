@@ -318,17 +318,6 @@ export function fieldFactory(template: ShaclPropertyTemplate, value: Term | null
             return template.config.theme.createListEditor(template.label, value, required, listEntries, template)
         }
 
-        if (template.shaclIn) {
-            const list = template.config.lists[template.shaclIn]
-            if (list?.length) {
-                const listEntries = createInputListEntries(list, template.config.lookup, template.config.languages)
-                return template.config.theme.createListEditor(template.label, value, required, listEntries, template)
-            }
-            else {
-                console.error('list not found:', template.shaclIn, 'existing lists:', template.config.lists)
-            }
-        }
-
         // check if it is a langstring
         if  (template.datatype?.value === `${PREFIX_RDF}langString` || template.languageIn?.length) {
             return template.config.theme.createLangStringEditor(template.label, value, required, template)

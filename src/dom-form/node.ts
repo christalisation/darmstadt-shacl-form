@@ -2,10 +2,10 @@ import { BlankNode, DataFactory, NamedNode, Store } from 'n3'
 import type { ResourceDraft } from '../rdf'
 import type { Quad } from 'n3'
 import { Term } from '@rdfjs/types'
-import { PREFIX_SHACL, RDF_PREDICATE_TYPE, SHACL_PREDICATE_PROPERTY } from '../shacl/namespace'
+import { PREFIX_SHACL, RDF_PREDICATE_TYPE } from '../shacl/namespace'
 import { ShaclProperty } from './property'
 import { createShaclGroup } from './group'
-import { createShaclOrConstraint, resolveShaclOrConstraintOnNode } from './constraints'
+import { createShaclOrConstraint } from './constraints'
 import { Config } from '../config'
 import { localName, prefixedName } from '../util'
 import { pathToString } from '../shacl'
@@ -108,30 +108,7 @@ export class ShaclNode extends HTMLElement {
                     this.tryResolveOptions(alternative.shapes, valueSubject)
                 }
             } else {
-                // TODO: temporary legacy fallback for shapes that cannot yet be
-                // compiled into FormNodeShape. The normal rendering path above
-                // is authoritative for form structure.
-                const renderablePropertyShapes = new Set(this.config.formShapes.getRenderablePropertyShapeTerms(shaclSubject).map(shape => termKey(shape)))
-                // now parse other node quads
-                for (const quad of this.config.store.getQuads(shaclSubject, null, null, null)) {
-                    switch (quad.predicate.id) {
-                        case SHACL_PREDICATE_PROPERTY.id:
-                            if (renderablePropertyShapes.has(termKey(quad.object))) {
-                                this.addPropertyInstance(quad.object, valueSubject)
-                            }
-                            break;
-                        case `${PREFIX_SHACL}targetClass`:
-                            this.targetClass = quad.object as NamedNode
-                            this.targetClasses = [this.targetClass]
-                            break;
-                        case `${PREFIX_SHACL}or`:
-                            this.tryResolve(quad.object, valueSubject)
-                            break;
-                        case `${PREFIX_SHACL}xone`:
-                            this.tryResolve(quad.object, valueSubject)
-                            break;
-                    }
-                }
+                console.warn(`shape ${shaclSubject.value} could not be compiled into a form; nothing is rendered for it`)
             }
 
             // a top-level title only for root nodes
@@ -275,12 +252,10 @@ export class ShaclNode extends HTMLElement {
         return false
     }
 
-    addPropertyInstance(shaclSubject: Term | FormPropertyShape, valueSubject: NamedNode | BlankNode | undefined) {
-        const formPropertyShape = this.isFormPropertyShape(shaclSubject) ? shaclSubject : this.config.formShapes.getPropertyShape(shaclSubject)
-        const propertySubject = formPropertyShape?.id || shaclSubject as Term
+    addPropertyInstance(formPropertyShape: FormPropertyShape, valueSubject: NamedNode | BlankNode | undefined) {
         let parentElement: HTMLElement = this
         // check if property belongs to a group
-        const groupSubject = formPropertyShape?.group?.value
+        const groupSubject = formPropertyShape.group?.value
         if (groupSubject) {
             if (this.config.groups.indexOf(groupSubject) > -1) {
                 // check if group element already exists, otherwise create it
@@ -294,75 +269,37 @@ export class ShaclNode extends HTMLElement {
                 console.warn('ignoring unknown group reference', groupSubject, 'existing groups:', this.config.groups)
             }
         }
-        const property = new ShaclProperty(propertySubject as NamedNode | BlankNode, this, this.config, valueSubject, formPropertyShape)
+        const property = new ShaclProperty(formPropertyShape, this, this.config, valueSubject)
         // do not add empty properties (i.e. properties with no instances). This can be the case e.g. in viewer mode when there is no data for the respective property.
         if (property.childElementCount > 0) {
             parentElement.appendChild(property)
-            if (this.config.attributes.showShapeSources !== null && formPropertyShape) {
+            if (this.config.attributes.showShapeSources !== null) {
                 property.prepend(this.createShapeSourceCaption(this.describePropertyShape(formPropertyShape)))
             }
         }
     }
 
-    tryResolve(subject: Term, valueSubject: NamedNode | BlankNode | undefined) {
-        const list = this.config.lists[subject.value]
-        if (list?.length) {
-            this.tryResolveOptions(list, valueSubject)
-        }
-        else {
-            console.error('list for sh:or/sh:xone not found:', subject, 'existing lists:', this.config.lists)
-        }
-    }
-
     tryResolveOptions(options: Term[], valueSubject: NamedNode | BlankNode | undefined) {
-        let resolved = false
         if (valueSubject) {
             // Existing RDF data can determine an already-authored logical branch.
-            const resolvedPropertySubjects = resolveShaclOrConstraintOnNode(options, valueSubject, this.config)
-            if (resolvedPropertySubjects.length) {
-                for (const propertySubject of resolvedPropertySubjects) {
-                    this.addPropertyInstance(propertySubject, valueSubject)
+            const resolvedProperties = this.config.formShapes.matchNodeLogicalOption(options, valueSubject, this.config.lookup)
+            if (resolvedProperties.length) {
+                for (const property of resolvedProperties) {
+                    this.addPropertyInstance(property, valueSubject)
                 }
-                resolved = true
+                return
             }
         }
-        if (!resolved && this.hasRenderableConstraintOptions(options)) {
+        if (this.hasRenderableConstraintOptions(options)) {
             this.appendChild(createShaclOrConstraint(options, this, this.config))
         }
     }
 
+    /** A selector is shown only when every branch has fields to author: a node shape with renderable properties, or a property shape. */
     private hasRenderableConstraintOptions(options: Term[]): boolean {
-        if (!options.length) {
-            return false
-        }
-
-        const optionsReferenceProperties = options.every(option => {
-            const formShape = this.config.formShapes.getNodeShape(option)
-            return Boolean(formShape?.properties.length) ||
-                this.config.store.countQuads(option, SHACL_PREDICATE_PROPERTY, null, null) > 0
-        })
-        if (optionsReferenceProperties) {
-            return options.every(option => {
-                const formShape = this.config.formShapes.getNodeShape(option)
-                if (formShape) {
-                    return formShape.properties.length > 0
-                }
-                const propertySubjects = this.config.store.getObjects(option, SHACL_PREDICATE_PROPERTY, null)
-                return propertySubjects.length > 0 && propertySubjects.every(propertySubject => this.hasRenderablePropertyShape(propertySubject))
-            })
-        }
-
-        return options.every(option => this.hasRenderablePropertyShape(option))
-    }
-
-    private hasRenderablePropertyShape(subject: Term): boolean {
-        return Boolean(this.config.formShapes.getPropertyShape(subject)) ||
-            this.config.store.countQuads(subject, `${PREFIX_SHACL}path`, null, null) > 0
-    }
-
-    private isFormPropertyShape(value: Term | FormPropertyShape): value is FormPropertyShape {
-        return typeof (value as FormPropertyShape).label === 'string' &&
-            Array.isArray((value as FormPropertyShape).sourceShapes)
+        return options.length > 0 && options.every(option =>
+            Boolean(this.config.formShapes.getNodeShape(option)?.properties.length) ||
+            Boolean(this.config.formShapes.getPropertyShape(option)))
     }
 
     /** Short readable name of a shape: the last segment of its IRI, or _:id for a blank node. */

@@ -10,7 +10,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { DataFactory } from 'n3'
 import { readFileSync } from 'node:fs'
 import { defineShaclForm, renderForm, restoreDom, sleep } from './support/dom-form'
-import { resolveShaclOrConstraintOnNode } from '../src/dom-form/constraints'
 
 const EX = 'http://example.org/'
 const SHP = 'http://w3id.org/rml/shapes/'
@@ -141,15 +140,14 @@ describe('open defects (characterisation)', () => {
         })
     })
 
-    describe('H1/H3 legacy interpretation path', () => {
-        it('reads decimal bounds without truncation in the raw-quad fallback', async () => {
+    describe('H1/H3 interpretation of bounds and logical branches', () => {
+        it('reads decimal bounds without truncation', async () => {
             const shapes = `${PREFIXES}
                 ex:S a sh:NodeShape ; sh:property ex:P .
                 ex:P sh:path ex:v ; sh:datatype xsd:decimal ; sh:minInclusive 0.5 ; sh:maxInclusive 2.5 .`
             const form = await render({ 'data-shapes': shapes, 'data-shape-subject': `${EX}S` })
             const property = form.shadowRoot!.querySelector('shacl-property') as any
-            const legacy = property.template.clone().merge(form.config.store.getQuads(property.template.id, null, null, null))
-            expect([legacy.minInclusive, legacy.maxInclusive]).toEqual([0.5, 2.5])
+            expect([property.template.minInclusive, property.template.maxInclusive]).toEqual([0.5, 2.5])
         })
 
         it('matches a logical branch when any of its properties has a value', async () => {
@@ -160,7 +158,7 @@ describe('open defects (characterisation)', () => {
             const values = `${PREFIXES} ex:x ex:b "only b" .`
             const form = await render({ 'data-shapes': shapes, 'data-values': values, 'data-shape-subject': `${EX}S` })
             const branches = form.config.formShapes.getNodeShape(namedNode(`${EX}S`)).logicalAlternatives[0].shapes
-            const resolved = resolveShaclOrConstraintOnNode(branches, namedNode(`${EX}x`), form.config)
+            const resolved = form.config.formShapes.matchNodeLogicalOption(branches, namedNode(`${EX}x`), form.config.lookup)
             expect(resolved.length).toBe(2)
         })
     })

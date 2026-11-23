@@ -74,7 +74,7 @@ describe('W3C-derived form fixtures', () => {
         const formProperty = formShapes.getNodeShape(DataFactory.namedNode(`${EX}PersonShape`))?.properties[0]
         expect(formProperty?.maxExclusive).toBe(10)
 
-        const template = ShaclPropertyTemplate.fromFormPropertyShape(
+        const template = new ShaclPropertyTemplate(
             formProperty!,
             {} as ShaclNode,
             { store, shaclShapes, formShapes, languages: ['en'], prefixes: { ex: EX } } as unknown as Config
@@ -163,7 +163,7 @@ describe('W3C-derived form fixtures', () => {
         const formProperty = formShapes.getNodeShape(DataFactory.namedNode(`${EX}PersonShape`))?.properties[0]
         expect(formProperty?.hasValue).toEqual(DataFactory.literal('male'))
 
-        const template = ShaclPropertyTemplate.fromFormPropertyShape(
+        const template = new ShaclPropertyTemplate(
             formProperty!,
             {} as ShaclNode,
             { store, shaclShapes, formShapes, languages: ['en'], prefixes: { ex: EX } } as unknown as Config

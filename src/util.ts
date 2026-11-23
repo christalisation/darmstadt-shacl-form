@@ -108,69 +108,63 @@ function findClassInstancesFromOwlImports(clazz: NamedNode, context: ShaclNode |
 }
 
 export function findInstancesOf(clazz: NamedNode, template: ShaclPropertyTemplate): InputListEntry[] {
-    // if template has sh:in, then just use that as class instances
-    if (template.shaclIn) {
-        const list = template.config.lists[template.shaclIn]
-        return createInputListEntries(list?.length ? list : [], template.config.lookup, template.config.languages)
-    } else {
-        // find instances in the shapes graph
-        const instances = template.config.store.getSubjects(RDF_PREDICATE_TYPE, clazz, SHAPES_GRAPH)
-        // find instances provided as reference data for linking
-        instances.push(...template.config.referenceStore.getSubjects(RDF_PREDICATE_TYPE, clazz, REFERENCE_GRAPH))
-        // find instances in the data graph
-        instances.push(...template.config.authoring.store.getSubjects(RDF_PREDICATE_TYPE, clazz, null)
-            // saved resources are offered separately, as nodes to reuse from this form
-            .filter(subject => !template.config.authoring.get(subject as any)))
-        // find instances in imported taxonomies
-        findClassInstancesFromOwlImports(clazz, template, template.config.referenceStore, instances)
+    // find instances in the shapes graph
+    const instances = template.config.store.getSubjects(RDF_PREDICATE_TYPE, clazz, SHAPES_GRAPH)
+    // find instances provided as reference data for linking
+    instances.push(...template.config.referenceStore.getSubjects(RDF_PREDICATE_TYPE, clazz, REFERENCE_GRAPH))
+    // find instances in the data graph
+    instances.push(...template.config.authoring.store.getSubjects(RDF_PREDICATE_TYPE, clazz, null)
+        // saved resources are offered separately, as nodes to reuse from this form
+        .filter(subject => !template.config.authoring.get(subject as any)))
+    // find instances in imported taxonomies
+    findClassInstancesFromOwlImports(clazz, template, template.config.referenceStore, instances)
 
-        // initialize structures needed for building a class instance hierarchy
-        const nodes = new Map<string, InputListEntry>()   // URI -> InputListEntry
-        const childToParent = new Map<string, string>() // URI -> parentURI
+    // initialize structures needed for building a class instance hierarchy
+    const nodes = new Map<string, InputListEntry>()   // URI -> InputListEntry
+    const childToParent = new Map<string, string>() // URI -> parentURI
 
-        // initialize all instances as InputListEntry's with no children
-        for (const instance of instances) {
-            nodes.set(instance.id, { value: instance, label: findLabel(template.config.lookup.getQuads(instance, null, null, null), template.config.languages), children: [] })
-        }
-
-        // record broader/narrower/subClassOf hierarchical relationships
-        for (const instance of instances) {
-            for (const parent of template.config.lookup.getObjects(instance, SKOS_PREDICATE_BROADER, null)) {
-                if (nodes.has(parent.id)) {
-                    childToParent.set(instance.id, parent.id)
-                }
-            }
-            for (const child of template.config.lookup.getObjects(instance, SKOS_PREDICATE_NARROWER, null)) {
-                if (nodes.has(child.id)) {
-                    childToParent.set(child.id, instance.id)
-                }
-            }
-            for (const parent of template.config.lookup.getObjects(instance, RDFS_PREDICATE_SUBCLASS_OF, null)) {
-                if (nodes.has(parent.id)) {
-                    childToParent.set(instance.id, parent.id)
-                }
-            }
-        }
-
-        // build hierarchy by nesting children under parents
-        for (const [child, parent] of childToParent.entries()) {
-            nodes.get(parent)?.children?.push(nodes.get(child)!)
-        }
-
-        // find root nodes (no parent relationship)
-        const roots: InputListEntry[] = []
-        for (const [uri, node] of nodes.entries()) {
-            if (!childToParent.has(uri)) {
-                roots.push(node)
-            }
-        }
-
-        // add sub class instances
-        for (const subClass of template.config.lookup.getSubjects(RDFS_PREDICATE_SUBCLASS_OF, clazz, null)) {
-            roots.push(...findInstancesOf(subClass as NamedNode, template))
-        }
-        return roots
+    // initialize all instances as InputListEntry's with no children
+    for (const instance of instances) {
+        nodes.set(instance.id, { value: instance, label: findLabel(template.config.lookup.getQuads(instance, null, null, null), template.config.languages), children: [] })
     }
+
+    // record broader/narrower/subClassOf hierarchical relationships
+    for (const instance of instances) {
+        for (const parent of template.config.lookup.getObjects(instance, SKOS_PREDICATE_BROADER, null)) {
+            if (nodes.has(parent.id)) {
+                childToParent.set(instance.id, parent.id)
+            }
+        }
+        for (const child of template.config.lookup.getObjects(instance, SKOS_PREDICATE_NARROWER, null)) {
+            if (nodes.has(child.id)) {
+                childToParent.set(child.id, instance.id)
+            }
+        }
+        for (const parent of template.config.lookup.getObjects(instance, RDFS_PREDICATE_SUBCLASS_OF, null)) {
+            if (nodes.has(parent.id)) {
+                childToParent.set(instance.id, parent.id)
+            }
+        }
+    }
+
+    // build hierarchy by nesting children under parents
+    for (const [child, parent] of childToParent.entries()) {
+        nodes.get(parent)?.children?.push(nodes.get(child)!)
+    }
+
+    // find root nodes (no parent relationship)
+    const roots: InputListEntry[] = []
+    for (const [uri, node] of nodes.entries()) {
+        if (!childToParent.has(uri)) {
+            roots.push(node)
+        }
+    }
+
+    // add sub class instances
+    for (const subClass of template.config.lookup.getSubjects(RDFS_PREDICATE_SUBCLASS_OF, clazz, null)) {
+        roots.push(...findInstancesOf(subClass as NamedNode, template))
+    }
+    return roots
 }
 
 export function isURL(input: string): boolean {
