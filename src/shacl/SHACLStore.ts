@@ -1,14 +1,14 @@
-import { BlankNode as N3BlankNode, NamedNode as N3NamedNode, Quad, Store, Term as N3Term } from 'n3'
+import { BlankNode as N3BlankNode, DataFactory, NamedNode as N3NamedNode, Quad, Store, StreamParser, Term as N3Term } from 'n3'
 import { Literal, NamedNode, Term } from '@rdfjs/types'
+import { Validator } from 'shacl-engine'
+import shaclShacl from '../assets/shacl-shacl.ttl?raw'
 import {
     FOAF_VOCAB, OWL_PREDICATE_IMPORTS, PREFIX_FOAF, PREFIX_RDF, PREFIX_RDFS, PREFIX_SHACL, PREFIX_SKOS, PRESENTATION_VOCAB,
     RDFS_VOCAB, RDF_PREDICATE_TYPE, RDF_VOCAB, SH, SHACL_OBJECT_NODE_SHAPE, SHACL_PREDICATE_NODE, SHACL_PREDICATE_PROPERTY,
     SHACL_PREDICATE_TARGET_CLASS, SKOS_VOCAB,
 } from './namespace'
 import { termKey } from '../rdf'
-import { ResolvedShaclNodeShape, ResolvedShaclPropertyShape, ShaclNodeShape, ShaclPropertyShape, ShaclShapeMetadata, ShaclTarget } from './model'
-import { ShaclConstraint } from './constraint'
-import { ShaclPath } from './path'
+import { ResolvedShaclNodeShape, ResolvedShaclPropertyShape, ShaclConstraint, ShaclNodeShape, ShaclPath, ShaclPropertyShape, ShaclShapeMetadata, ShaclTarget } from './model'
 
 export type NodeShapeTerm = N3NamedNode | N3BlankNode
 
@@ -32,6 +32,9 @@ export type NodeShapeTerm = N3NamedNode | N3BlankNode
  * only if it stays within 2 times", so the cache stays.
  */
 export class SHACLStore extends Store {
+    /** The SHACL-SHACL specification graph, loaded once. */
+    private static specStore: Store | null = null
+    private static specPromise: Promise<Store> | null = null
     private listsIndex: Record<string, Term[]> | undefined
     private groupIdsIndex: string[] | undefined
     private readonly nodeShapes = new Map<string, ShaclNodeShape>()
@@ -637,6 +640,103 @@ export class SHACLStore extends Store {
         }
 
         return result
+    }
+
+
+    // ---- 5. Validation of the shapes graph ----
+
+    private static async getShaclShacl(): Promise<Store> {
+        if (SHACLStore.specStore) {
+            return SHACLStore.specStore
+        }
+        if (SHACLStore.specPromise) {
+            return SHACLStore.specPromise
+        }
+
+        SHACLStore.specPromise = new Promise((resolve, reject) => {
+            const spec = new Store()
+            const parser = new StreamParser()
+            parser.on('data', (quad) => spec.add(quad))
+            parser.on('end', () => {
+                SHACLStore.specStore = spec
+                resolve(spec)
+            })
+            parser.on('error', reject)
+            parser.write(shaclShacl)
+            parser.end()
+        })
+
+        return SHACLStore.specPromise
+    }
+
+    /**
+     * Checks this shapes graph against SHACL-SHACL (the SHACL specification's own
+     * shapes for shapes graphs). The report is the shacl-engine validation report.
+     */
+    async validateShapes(): Promise<any> {
+        const spec = await SHACLStore.getShaclShacl()
+        const validator = new Validator(spec, { details: true, factory: DataFactory })
+        return await validator.validate({ dataset: this })
+    }
+
+    /** A readable list of the violations of a report returned by `validateShapes`. */
+    static formatReport(report: any): string {
+        if (!report.results?.length) {
+            return '- The shapes graph does not conform, but the validator returned no result details.'
+        }
+
+        return report.results
+            .map((result: any) => `- ${SHACLStore.formatResult(result)}`)
+            .join('\n')
+    }
+
+    private static formatResult(result: any): string {
+        const message = result.message?.length
+            ? result.message.map((message: any) => message.value).join(', ')
+            : 'SHACL-SHACL validation error'
+
+        const details = [
+            SHACLStore.formatDetail('focus', SHACLStore.formatTerm(result.focusNode?.term)),
+            SHACLStore.formatDetail('path', SHACLStore.formatPath(result.path)),
+            SHACLStore.formatDetail('component', SHACLStore.formatTerm(result.constraintComponent)),
+            SHACLStore.formatDetail('shape', SHACLStore.formatTerm(result.shape?.ptr?.term)),
+            SHACLStore.formatDetail('value', SHACLStore.formatTerm(result.value?.term)),
+        ].filter(Boolean)
+
+        return details.length ? `${message} (${details.join('; ')})` : message
+    }
+
+    private static formatDetail(label: string, value?: string): string | undefined {
+        return value ? `${label}: ${value}` : undefined
+    }
+
+    private static formatTerm(term: any): string | undefined {
+        if (!term) {
+            return undefined
+        }
+        if (term.termType === 'Literal') {
+            const language = term.language ? `@${term.language}` : ''
+            const datatype = term.datatype?.value ? `^^${term.datatype.value}` : ''
+            return `"${term.value}"${language || datatype}`
+        }
+        if (term.termType === 'BlankNode') {
+            return `_:${term.value}`
+        }
+        return term.value || term.id
+    }
+
+    private static formatPath(path: any[] | undefined): string | undefined {
+        if (!path?.length) {
+            return undefined
+        }
+
+        return path.map(step => {
+            const predicates = step.predicates
+                ?.map((predicate: any) => SHACLStore.formatTerm(predicate))
+                .filter(Boolean)
+                .join('|')
+            return predicates || step.quantifier
+        }).filter(Boolean).join('/')
     }
 
     // ---- Helpers ----

@@ -1,6 +1,3 @@
-export * from './constraint'
 export * from './model'
-export * from './path'
 export * from './SHACLStore'
-export * from './shape-validator'
 export * from './namespace'

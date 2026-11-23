@@ -2,7 +2,6 @@ import { Store, Quad, NamedNode, DataFactory } from 'n3'
 import { DATA_GRAPH, DCTERMS_PREDICATE_CONFORMS_TO, OWL_PREDICATE_IMPORTS, RDF_PREDICATE_TYPE, REFERENCE_GRAPH, SHACL_OBJECT_NODE_SHAPE, SHACL_PREDICATE_CLASS, SHACL_PREDICATE_TARGET_CLASS, SHAPES_GRAPH } from './shacl/namespace'
 import { Config } from './config'
 import { isURL } from './util'
-import { ShaclShapeValidator } from './shacl'
 import { SHACLStore } from './shacl/SHACLStore'
 import { parseRdf, RDFAuthoring } from './rdf'
 
@@ -38,11 +37,10 @@ export class Loader {
 
             // 3. shapes shacl validation (semantic pass)
             if (this.config.attributes.skipShapeValidation === null) {
-                const shaclValidator = new ShaclShapeValidator();
-                const report = await shaclValidator.validate(store);
+                const report = await store.validateShapes();
                 if (!report.conforms) {
                     console.error('SHACL shapes validation report:', report);
-                    const errorMessages = shaclValidator.formatReport(report);
+                    const errorMessages = SHACLStore.formatReport(report);
                     throw new Error(`The provided SHACL shapes graph is not well-formed according to the SHACL-SHACL syntax checks:\n${errorMessages}`);
                 }
             }

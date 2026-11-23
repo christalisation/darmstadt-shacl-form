@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DataFactory, Parser, Term } from 'n3'
-import { ShaclShapeValidator, SHACLStore } from '../src/shacl'
+import { SHACLStore } from '../src/shacl'
 
 /**
  * Characterisation of the queries, the RDF-list handling and the shapes-graph
@@ -264,7 +264,7 @@ describe('SHACL store: validation of the shapes graph', () => {
                 sh:property [ sh:path ex:title ; sh:minCount 1 ; sh:datatype xsd:string ] .
         `)
 
-        const report = await new ShaclShapeValidator().validate(store)
+        const report = await store.validateShapes()
 
         expect(report.conforms).toBe(true)
     })
@@ -274,17 +274,15 @@ describe('SHACL store: validation of the shapes graph', () => {
             ex:Shape a sh:NodeShape ;
                 sh:property [ sh:path ex:title ; sh:minCount "many" ] .
         `)
-        const validator = new ShaclShapeValidator()
-
-        const report = await validator.validate(store)
+        const report = await store.validateShapes()
 
         expect(report.conforms).toBe(false)
-        const text = validator.formatReport(report)
+        const text = SHACLStore.formatReport(report)
         expect(text.startsWith('- ')).toBe(true)
         expect(text).toContain('minCount')
     })
 
     it('says so when the report has no result details', () => {
-        expect(new ShaclShapeValidator().formatReport({ results: [] })).toContain('no result details')
+        expect(SHACLStore.formatReport({ results: [] })).toContain('no result details')
     })
 })
