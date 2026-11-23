@@ -113,14 +113,14 @@ export class NodeRegistry {
     public openForEdit(resource: ResourceRecord): ShaclNode {
         this.editing = resource.id
         const shape = resource.shape as NodeShapeTerm
-        const node = new ShaclNode(shape, this, resource.id, undefined, undefined, this.config.shaclShapes.getLabel(shape) || shape.value)
+        const node = new ShaclNode(shape, this, resource.id, undefined, undefined, this.config.store.getLabel(shape, this.config.languages) || shape.value)
         this.bindDraft(node)
         return node
     }
 
     /** Opens a draft for a node a shape names with sh:targetNode: its IRI is fixed and cannot be edited. */
     public openForTarget(shape: NodeShapeTerm, iri: NamedNode): ShaclNode {
-        return new ShaclNode(shape, this, iri, undefined, undefined, this.config.shaclShapes.getLabel(shape) || shape.value, false, true)
+        return new ShaclNode(shape, this, iri, undefined, undefined, this.config.store.getLabel(shape, this.config.languages) || shape.value, false, true)
     }
 
     /** True for a draft that edits a saved instance (as opposed to the draft slot of a shape). */
@@ -135,7 +135,7 @@ export class NodeRegistry {
     }
 
     public createRootNode(subject: NodeShapeTerm, valueSubject?: NamedNode | BlankNode): ShaclNode {
-        const label = this.config.shaclShapes.getLabel(subject);
+        const label = this.config.store.getLabel(subject, this.config.languages);
         return new ShaclNode(subject, this, valueSubject, undefined, undefined, label || subject.value);
     }
 

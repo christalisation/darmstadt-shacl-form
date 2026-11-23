@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { DataFactory, Parser, Store } from 'n3'
+import { DataFactory, Parser } from 'n3'
 import { readFileSync } from 'node:fs'
 import { Validator } from 'shacl-engine'
-import { ShaclShapeRegistry } from '../src/shacl'
+import { SHACLStore } from '../src/shacl'
 import { FormGenerator } from '../src/form/FormGenerator'
 import { FormNodeShape } from '../src/form/model'
 
@@ -18,7 +18,7 @@ function storeFromTurtle(turtle: string): Store {
         @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
         @prefix skos: <http://www.w3.org/2004/02/skos/core#> .
     `
-    return new Store(parser.parse(`${prelude}\n${turtle}`))
+    return new SHACLStore(parser.parse(`${prelude}\n${turtle}`))
 }
 
 function rmlStore(): Store {
@@ -30,13 +30,13 @@ function rmlStore(): Store {
         .map(path => readFileSync(path, 'utf8'))
         .join('\n\n')
 
-    return new Store(new Parser().parse(turtle))
+    return new SHACLStore(new Parser().parse(turtle))
 }
 
-function compilerFor(store: Store): {
+function compilerFor(store: SHACLStore): {
     compile: (iri: string) => FormNodeShape,
 } {
-    const generator = new FormGenerator(new ShaclShapeRegistry(store, ['en', '']), { languages: ['en', ''], prefixes: { ex: EX }, store })
+    const generator = new FormGenerator(store, { languages: ['en', ''], prefixes: { ex: EX } })
     return {
         compile: iri => generator.getNodeShape(DataFactory.namedNode(iri))!,
     }

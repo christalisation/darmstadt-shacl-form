@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { DataFactory, Parser, Store, Term } from 'n3'
-import { ShaclShapeRegistry, ShaclShapeValidator } from '../src/shacl'
+import { DataFactory, Parser, Term } from 'n3'
+import { ShaclShapeValidator, SHACLStore } from '../src/shacl'
 
 /**
  * Characterisation of the queries, the RDF-list handling and the shapes-graph
@@ -27,12 +27,11 @@ function parseTurtle(turtle: string) {
 }
 
 function shapes(turtle: string, languages = ['en']) {
-    const store = new Store(parseTurtle(turtle))
-    const registry = new ShaclShapeRegistry(store, languages)
+    const store = new SHACLStore(parseTurtle(turtle))
     return {
         store,
-        registry,
-        label: (subject: Term) => registry.getLabel(subject),
+        registry: store,
+        label: (subject: Term) => store.getLabel(subject, languages),
     }
 }
 
@@ -177,6 +176,73 @@ describe('SHACL store: shape discovery', () => {
         expect(registry.getNodeShape(ex('Shape'))?.propertyShapes).toHaveLength(1)
         expect(registry.getNodeShape(DataFactory.literal('x'))).toBeUndefined()
         expect(registry.getNodeShape(ex('Missing'))).toBeUndefined()
+    })
+})
+
+describe('SHACL store: derived data follows the quads', () => {
+    const list = (store: SHACLStore) => store.getObjects(ex('Prop'), `${SH}in`, null)[0]
+    const withList = () => shapes(`ex:Prop sh:in ( ex:a ) .`).store
+
+    it('rebuilds the list index after a quad is added', () => {
+        const store = withList()
+        expect(store.getList(list(store)).map(term => term.value)).toEqual([`${EX}a`])
+
+        // append a second item: a -> b
+        const [first] = store.getQuads(null, `${RDF}first`, null, null)
+        const rest = store.getQuads(first.subject, `${RDF}rest`, null, null)[0]
+        const second = DataFactory.blankNode('second')
+        store.removeQuad(rest)
+        store.addQuad(DataFactory.quad(first.subject, DataFactory.namedNode(`${RDF}rest`), second))
+        store.addQuad(DataFactory.quad(second, DataFactory.namedNode(`${RDF}first`), ex('b')))
+        store.addQuad(DataFactory.quad(second, DataFactory.namedNode(`${RDF}rest`), DataFactory.namedNode(`${RDF}nil`)))
+
+        expect(store.getList(list(store)).map(term => term.value)).toEqual([`${EX}a`, `${EX}b`])
+    })
+
+    it('drops the list index when quads are removed, by any removal method', async () => {
+        // removeMatches and deleteGraph remove through a stream: the quads go on a later tick.
+        const removals: Array<(store: SHACLStore) => void> = [
+            store => store.removeQuads(store.getQuads(null, `${RDF}first`, null, null)),
+            store => store.removeMatches(null, `${RDF}first`, null, null),
+            store => store.deleteGraph(DataFactory.defaultGraph()),
+        ]
+        for (const remove of removals) {
+            const store = withList()
+            const head = list(store)
+            expect(store.getList(head)).toHaveLength(1)
+
+            remove(store)
+            await new Promise(resolve => setTimeout(resolve))
+
+            expect(store.getList(head)).toEqual([])
+        }
+    })
+
+    it('rebuilds the property group ids after a quad is added or removed', () => {
+        const { store } = shapes(`ex:Main a sh:PropertyGroup .`)
+        expect(store.propertyGroupIds).toEqual([`${EX}Main`])
+
+        const side = DataFactory.quad(ex('Side'), DataFactory.namedNode(`${RDF}type`), DataFactory.namedNode(`${SH}PropertyGroup`))
+        store.addQuad(side)
+        expect([...store.propertyGroupIds].sort()).toEqual([`${EX}Main`, `${EX}Side`])
+
+        store.removeQuad(side)
+        expect(store.propertyGroupIds).toEqual([`${EX}Main`])
+    })
+
+    it('answers queries about quads added after the store was created', () => {
+        const store = new SHACLStore()
+        expect(store.getNodeShapeSubjects()).toEqual([])
+
+        store.addQuads(parseTurtle(`ex:Late a sh:NodeShape .`))
+
+        expect(store.getNodeShapeSubjects().map(term => term.value)).toEqual([`${EX}Late`])
+    })
+
+    it('is not a circular structure (a validation report that points to it can be serialised)', () => {
+        const { store } = shapes(`ex:Shape a sh:NodeShape .`)
+
+        expect(() => JSON.stringify({ dataset: store })).not.toThrow()
     })
 })
 

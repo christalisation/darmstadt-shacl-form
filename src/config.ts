@@ -4,7 +4,7 @@ import { ClassInstanceProvider } from './plugin'
 import { Loader } from './loader'
 import { Theme } from './theme'
 import { isURL } from './util'
-import { ShaclShapeRegistry } from './shacl'
+import { SHACLStore } from './shacl/SHACLStore'
 import { FormGenerator } from './form/FormGenerator'
 import { RDFAuthoring, UnionQuadSource } from './rdf'
 
@@ -42,7 +42,6 @@ export class Config {
     prefixes: Prefixes = {}
     editMode = true
     languages: string[]
-    shaclShapes!: ShaclShapeRegistry
     formGenerator!: FormGenerator
 
     /** Authored and loaded data: the output graph. Replaced on every load. */
@@ -60,7 +59,7 @@ export class Config {
     valuesGraphId: NamedNode | undefined
     /** Namespace of the IRIs generated for new nodes. Starts as data-values-namespace; the author can change it. */
     defaultNamespace = ''
-    private _store = new Store()
+    private _store = new SHACLStore()
 
     constructor(theme: Theme, form: HTMLElement) {
         this.theme = theme
@@ -140,20 +139,18 @@ export class Config {
         return this._store
     }
 
-    set store(store: Store) {
+    set store(store: SHACLStore) {
         this._store = store
         this.rebuildShapeLayers(store)
     }
 
-    private rebuildShapeLayers(store: Store) {
-        this.shaclShapes = new ShaclShapeRegistry(store, this.languages)
-        this.formGenerator = new FormGenerator(this.shaclShapes, {
+    private rebuildShapeLayers(store: SHACLStore) {
+        this.formGenerator = new FormGenerator(store, {
             languages: this.languages,
             prefixes: this.prefixes,
-            store,
             dataStore: () => this.authoring.store,
         })
-        this.lists = this.shaclShapes.lists
-        this.groups = this.shaclShapes.propertyGroupIds
+        this.lists = store.lists
+        this.groups = store.propertyGroupIds
     }
 }

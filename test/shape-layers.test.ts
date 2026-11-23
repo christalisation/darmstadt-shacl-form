@@ -1,32 +1,29 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { DataFactory, Parser, Store, Term } from 'n3'
+import { DataFactory, Parser, Term } from 'n3'
 import { DATA_GRAPH, DCTERMS_PREDICATE_CONFORMS_TO, RDF_PREDICATE_TYPE } from '../src/shacl/namespace'
 import { FormGenerator } from '../src/form/FormGenerator'
-import { getAlternativePredicatePaths, pathToString, ShaclPath, ShaclShapeRegistry } from '../src/shacl'
+import { getAlternativePredicatePaths, pathToString, ShaclPath, SHACLStore } from '../src/shacl'
 
 const EX = 'http://example.org/'
 const SH = 'http://www.w3.org/ns/shacl#'
 
-function storeFromTurtle(turtle: string): Store {
+function storeFromTurtle(turtle: string): SHACLStore {
     const parser = new Parser()
     const prelude = `
         @prefix ex: <${EX}> .
         @prefix sh: <${SH}> .
         @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
     `
-    return new Store(parser.parse(`${prelude}\n${turtle}`))
+    return new SHACLStore(parser.parse(`${prelude}\n${turtle}`))
 }
 
 type ShapeLayers = {
-    shaclShapes: ShaclShapeRegistry
-    formShapes: FormGenerator
-    rootSelection: FormGenerator
+    shaclShapes: SHACLStore
+    generator: FormGenerator
 }
 
-function createShapeLayers(store: Store): ShapeLayers {
-    const shaclShapes = new ShaclShapeRegistry(store, ['en'])
-    const generator = new FormGenerator(shaclShapes, { languages: ['en'], prefixes: { ex: EX }, store })
-    return { shaclShapes, formShapes: generator, rootSelection: generator }
+function createShapeLayers(store: SHACLStore): ShapeLayers {
+    return { shaclShapes: store, generator: new FormGenerator(store, { languages: ['en'], prefixes: { ex: EX } }) }
 }
 
 function shapeLayers(turtle: string): ShapeLayers {
@@ -56,7 +53,7 @@ describe('SHACL and Form Shape registries', () => {
             ex:UnusedPropertyShape a sh:PropertyShape .
         `)
 
-        const roots = layers.rootSelection.findRootNodeShapes({
+        const roots = layers.generator.findRootNodeShapes({
             shapeSubject: `${EX}BookShape ${EX}PersonShape ${EX}UnknownShape`,
         })
 
@@ -68,7 +65,7 @@ describe('SHACL and Form Shape registries', () => {
     })
 
     it('infers root node shapes from data graph rdf:type targets', () => {
-        const store = new Store([
+        const store = new SHACLStore([
             DataFactory.quad(
                 DataFactory.namedNode(`${EX}PersonShape`),
                 RDF_PREDICATE_TYPE,
@@ -88,13 +85,13 @@ describe('SHACL and Form Shape registries', () => {
         ])
         const layers = createShapeLayers(store)
 
-        const roots = layers.rootSelection.findRootNodeShapes({ valuesSubject: `${EX}Alice` })
+        const roots = layers.generator.findRootNodeShapes({ valuesSubject: `${EX}Alice` })
 
         expect(roots.map(root => root.value)).toEqual([`${EX}PersonShape`])
     })
 
     it('infers root node shapes from data graph dcterms:conformsTo', () => {
-        const store = new Store([
+        const store = new SHACLStore([
             DataFactory.quad(
                 DataFactory.namedNode(`${EX}BookShape`),
                 RDF_PREDICATE_TYPE,
@@ -109,7 +106,7 @@ describe('SHACL and Form Shape registries', () => {
         ])
         const layers = createShapeLayers(store)
 
-        const roots = layers.rootSelection.findRootNodeShapes({ valuesSubject: `${EX}Book1` })
+        const roots = layers.generator.findRootNodeShapes({ valuesSubject: `${EX}Book1` })
 
         expect(roots.map(root => root.value)).toEqual([`${EX}BookShape`])
     })
@@ -132,7 +129,7 @@ describe('SHACL and Form Shape registries', () => {
 
         expect(layers.shaclShapes.getTargetClasses(DataFactory.namedNode(`${EX}Shape`)).map(term => term.value)).toEqual([`${EX}Book`])
         expect(layers.shaclShapes.getGroup(propertyShape)?.value).toBe(`${EX}MainGroup`)
-        expect(layers.shaclShapes.getLabel(propertyShape)).toBe('Title')
+        expect(layers.shaclShapes.getLabel(propertyShape, ['en'])).toBe('Title')
 
         const listNode = store.getObjects(propertyShape, `${SH}in`, null)[0]
         expect(layers.shaclShapes.getList(listNode).map(term => term.value)).toEqual([
@@ -218,7 +215,7 @@ describe('SHACL and Form Shape registries', () => {
 
         const allLabels = layers.shaclShapes.getPropertyShapes(DataFactory.namedNode(`${EX}Shape`))
             .map(shape => pathToString(layers.shaclShapes.getPath(shape)!))
-        const renderedLabels = layers.formShapes.getNodeShape(DataFactory.namedNode(`${EX}Shape`))!.properties.map(property => property.id)
+        const renderedLabels = layers.generator.getNodeShape(DataFactory.namedNode(`${EX}Shape`))!.properties.map(property => property.id)
             .map(shape => pathToString(layers.shaclShapes.getPath(shape)!))
 
         expect(allLabels).toEqual([
@@ -247,8 +244,8 @@ describe('SHACL and Form Shape registries', () => {
                 sh:nodeKind sh:IRI .
         `)
 
-        expect(layers.formShapes.hasRenderableNodeShapeContent(DataFactory.namedNode(`${EX}StructuralShape`))).toBe(true)
-        expect(layers.formShapes.hasRenderableNodeShapeContent(DataFactory.namedNode(`${EX}ValueShape`))).toBe(false)
+        expect(layers.generator.hasRenderableNodeShapeContent(DataFactory.namedNode(`${EX}StructuralShape`))).toBe(true)
+        expect(layers.generator.hasRenderableNodeShapeContent(DataFactory.namedNode(`${EX}ValueShape`))).toBe(false)
     })
 
     it('resolves implicit anonymous NodeShapes inside sh:and without making them roots', () => {
@@ -272,13 +269,13 @@ describe('SHACL and Form Shape registries', () => {
                 ) .
         `)
 
-        const rectangle = layers.formShapes.getNodeShape(DataFactory.namedNode(`${EX}Rectangle`))
+        const rectangle = layers.generator.getNodeShape(DataFactory.namedNode(`${EX}Rectangle`))
         const properties = new Map(rectangle?.properties.map(property => [property.writablePath?.value, property]))
 
         expect([...properties.keys()]).toEqual([`${EX}width`, `${EX}height`])
         expect(properties.get(`${EX}width`)?.minCount).toBe(1)
         expect(properties.get(`${EX}height`)?.minCount).toBe(1)
-        expect(layers.rootSelection.findRootNodeShapes().map(root => root.value)).toEqual([`${EX}Rectangle`])
+        expect(layers.generator.findRootNodeShapes().map(root => root.value)).toEqual([`${EX}Rectangle`])
     })
 
     it('keeps all NodeShapes available as generic root choices', () => {
@@ -301,7 +298,7 @@ describe('SHACL and Form Shape registries', () => {
                 sh:path ex:value .
         `)
 
-        expect(layers.rootSelection.findRootNodeShapes().map(root => root.value)).toEqual([
+        expect(layers.generator.findRootNodeShapes().map(root => root.value)).toEqual([
             `${EX}DirectShape`,
             `${EX}ComposedShape`,
             `${EX}BaseShape`,
@@ -321,11 +318,11 @@ describe('SHACL and Form Shape registries', () => {
                 sh:path ex:notARoot .
         `)
 
-        const roots = layers.rootSelection.findRootNodeShapes()
+        const roots = layers.generator.findRootNodeShapes()
 
         expect(roots).toHaveLength(1)
         expect(roots[0].termType).toBe('BlankNode')
-        expect(layers.formShapes.getNodeShape(roots[0])?.label).toBe('Anonymous Shape')
+        expect(layers.generator.getNodeShape(roots[0])?.label).toBe('Anonymous Shape')
     })
 
     it('keeps explicit root configuration stronger than broad root fallback', () => {
@@ -335,7 +332,7 @@ describe('SHACL and Form Shape registries', () => {
                 sh:nodeKind sh:Literal .
         `)
 
-        const roots = layers.rootSelection.findRootNodeShapes({ shapeSubject: `${EX}ValueOnlyShape` })
+        const roots = layers.generator.findRootNodeShapes({ shapeSubject: `${EX}ValueOnlyShape` })
 
         expect(roots.map(root => root.value)).toEqual([`${EX}ValueOnlyShape`])
     })
@@ -348,7 +345,7 @@ describe('SHACL and Form Shape registries', () => {
                 sh:targetObjectsOf ex:child .
         `)
 
-        expect(layers.rootSelection.findRootNodeShapes().map(root => root.value)).toEqual([`${EX}ChildValueShape`])
+        expect(layers.generator.findRootNodeShapes().map(root => root.value)).toEqual([`${EX}ChildValueShape`])
     })
 
     it('resolves nested structural and value-only sh:node shapes independently from root choices', () => {
@@ -371,11 +368,11 @@ describe('SHACL and Form Shape registries', () => {
                 sh:nodeKind sh:Literal .
         `)
 
-        const parent = layers.formShapes.getNodeShape(DataFactory.namedNode(`${EX}ParentShape`))
+        const parent = layers.generator.getNodeShape(DataFactory.namedNode(`${EX}ParentShape`))
         const structural = parent?.properties.find(property => property.writablePath?.value === `${EX}structuralChild`)
         const valueOnly = parent?.properties.find(property => property.writablePath?.value === `${EX}valueChild`)
 
-        expect(layers.rootSelection.findRootNodeShapes().map(root => root.value)).toContain(`${EX}ValueChildShape`)
+        expect(layers.generator.findRootNodeShapes().map(root => root.value)).toContain(`${EX}ValueChildShape`)
         expect(structural?.nestedNodeShapes.map(shape => shape.value)).toEqual([`${EX}StructuralChildShape`])
         expect(valueOnly?.nestedNodeShapes).toEqual([])
         expect(valueOnly?.datatype?.value).toBe('http://www.w3.org/2001/XMLSchema#string')

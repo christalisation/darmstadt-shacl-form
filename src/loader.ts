@@ -3,6 +3,7 @@ import { DATA_GRAPH, DCTERMS_PREDICATE_CONFORMS_TO, OWL_PREDICATE_IMPORTS, RDF_P
 import { Config } from './config'
 import { isURL } from './util'
 import { ShaclShapeValidator } from './shacl'
+import { SHACLStore } from './shacl/SHACLStore'
 import { parseRdf, RDFAuthoring } from './rdf'
 
 
@@ -27,7 +28,7 @@ export class Loader {
         this.loadedClasses = []
         this.config.prefixes = {}
 
-        const store =  new Store()
+        const store = new SHACLStore()
 
         // 1. load shapes
         const shapesInput = this.config.attributes.shapes ? this.config.attributes.shapes : this.config.attributes.shapesUrl ? this.fetchRDF(this.config.attributes.shapesUrl) : '';
@@ -85,7 +86,7 @@ export class Loader {
      * An imported document that declares node shapes also stays in the shapes store,
      * because shapes may legitimately come from an import.
      */
-    private distribute(store: Store) {
+    private distribute(store: SHACLStore) {
         const authoring = new RDFAuthoring(new Store(), this.config.valuesGraphId)
         const dataQuads = store.getQuads(null, null, null, DATA_GRAPH)
         authoring.loadExisting(dataQuads)

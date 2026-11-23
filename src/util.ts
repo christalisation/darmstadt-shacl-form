@@ -6,7 +6,7 @@ import { InputListEntry } from './theme'
 import { ShaclPropertyTemplate } from './dom-form/property-template'
 import { ShaclNode } from './dom-form/node'
 
-export { extractLists } from './rdf/reader'
+export { extractLists } from './shacl/SHACLStore'
 
 export function findObjectValueByPredicate(quads: Quad[], predicate: string, prefix: string = PREFIX_SHACL, languages?: string[]): string {
     let result = ''

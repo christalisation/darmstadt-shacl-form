@@ -8,8 +8,8 @@ import {
     ShaclConstraint,
     ShaclNodeShape,
     ShaclPropertyShape,
-    ShaclShapeRegistry,
     ShaclShapeResolver,
+    SHACLStore,
 } from '../shacl'
 import { DATA_GRAPH, DCTERMS_PREDICATE_CONFORMS_TO, PREFIX_RDF, RDF_PREDICATE_TYPE, SHACL_OBJECT_IRI, SHACL_PREDICATE_TARGET_CLASS } from '../shacl/namespace'
 import { QuadSource, termKey } from '../rdf'
@@ -18,9 +18,7 @@ import { FormLogicalAlternative, FormNodeShape, FormPropertyShape, FormValueCons
 export interface FormGeneratorOptions {
     languages: string[]
     prefixes?: Record<string, unknown>
-    /** The shapes store (and, when no data store is given, the data in the loaded-data graph). */
-    store: Store
-    /** The authored data, read in every graph. */
+    /** The authored data, read in every graph. Without it, the data is read from the loaded-data graph of the shapes store. */
     dataStore?: () => Store
 }
 
@@ -52,12 +50,12 @@ export class FormGenerator {
     private readonly resolver: ShaclShapeResolver
 
     constructor(
-        private readonly shaclShapes: ShaclShapeRegistry,
+        private readonly shacl: SHACLStore,
         private readonly options: FormGeneratorOptions,
     ) {
         this.resolver = new ShaclShapeResolver({
-            resolveNodeShape: id => this.shaclShapes.getNodeShape(id),
-            resolvePropertyShape: id => this.shaclShapes.getPropertyShape(id),
+            resolveNodeShape: id => this.shacl.getNodeShape(id),
+            resolvePropertyShape: id => this.shacl.getPropertyShape(id),
         })
     }
 
@@ -70,7 +68,7 @@ export class FormGenerator {
             return cached
         }
 
-        const semanticShape = this.shaclShapes.getNodeShape(id)
+        const semanticShape = this.shacl.getNodeShape(id)
         if (!semanticShape) {
             return undefined
         }
@@ -90,7 +88,7 @@ export class FormGenerator {
             return cached
         }
 
-        for (const nodeShape of this.shaclShapes.getNodeShapeSubjects()) {
+        for (const nodeShape of this.shacl.getNodeShapeSubjects()) {
             const formShape = this.getNodeShape(nodeShape)
             const property = formShape?.properties.find(property => termKey(property.id) === key)
             if (property) {
@@ -100,7 +98,7 @@ export class FormGenerator {
         }
 
         try {
-            const semanticProperty = this.shaclShapes.parsePropertyShape(propertyShape)
+            const semanticProperty = this.shacl.parsePropertyShape(propertyShape)
             const property = this.compilePropertyShape(semanticProperty)
             this.propertyCache.set(key, property)
             return property
@@ -114,23 +112,23 @@ export class FormGenerator {
         // Read the target classes from the semantic registry: compiling the
         // base shape here would re-enter the compiler, which asks for compatible
         // shapes while compiling, and never terminates on recursive shapes.
-        const baseClasses = this.shaclShapes.getTargetClasses(baseShape)
+        const baseClasses = this.shacl.getTargetClasses(baseShape)
         if (baseClasses.length === 0) {
             return []
         }
 
         const candidates: Term[] = []
-        for (const candidateSubject of this.shaclShapes.getNodeShapeSubjects()) {
+        for (const candidateSubject of this.shacl.getNodeShapeSubjects()) {
             if (termKey(candidateSubject) === termKey(baseShape)) {
                 continue
             }
-            const candidate = this.shaclShapes.getNodeShape(candidateSubject)
+            const candidate = this.shacl.getNodeShape(candidateSubject)
             const candidateClasses = candidate?.targets.flatMap(target => target.kind === 'class' ? [target.class] : []) || []
             if (candidateClasses.some(candidateClass =>
                 // A compatible shape is a more specific choice (proper subclass).
                 // A shape that targets the very same class is another view of the
                 // base shape, not an alternative to it.
-                baseClasses.some(baseClass => !candidateClass.equals(baseClass) && this.shaclShapes.isSubclassOf(candidateClass, baseClass))
+                baseClasses.some(baseClass => !candidateClass.equals(baseClass) && this.shacl.isSubclassOf(candidateClass, baseClass))
             )) {
                 candidates.push(candidateSubject)
             }
@@ -141,7 +139,7 @@ export class FormGenerator {
     // ---- 2. Entry points of the form ----
 
     private get data(): Store {
-        return this.options.dataStore ? this.options.dataStore() : this.options.store
+        return this.options.dataStore ? this.options.dataStore() : this.shacl
     }
 
     private get dataGraph() {
@@ -155,7 +153,7 @@ export class FormGenerator {
             const subjects = options.shapeSubject.split(' ').map(subject => subject.trim()).filter(Boolean)
             for (const subjectIri of subjects) {
                 const subject = DataFactory.namedNode(subjectIri)
-                if (this.shaclShapes.isNodeShape(subject)) {
+                if (this.shacl.isNodeShape(subject)) {
                     rootShapes.push(subject)
                 } else {
                     console.warn(`shapes graph does not contain requested root shape ${subjectIri}`)
@@ -176,15 +174,15 @@ export class FormGenerator {
             }
 
             for (const valueSubjectType of valueSubjectTypes) {
-                if (this.shaclShapes.isNodeShape(valueSubjectType.object)) {
+                if (this.shacl.isNodeShape(valueSubjectType.object)) {
                     rootShapes.push(valueSubjectType.object)
                 }
             }
 
             for (const valueSubjectType of valueSubjectTypes) {
-                const shapesForType = this.options.store.getQuads(null, SHACL_PREDICATE_TARGET_CLASS, valueSubjectType.object, null)
+                const shapesForType = this.shacl.getQuads(null, SHACL_PREDICATE_TARGET_CLASS, valueSubjectType.object, null)
                 for (const shape of shapesForType) {
-                    if (this.shaclShapes.isNodeShape(shape.subject)) {
+                    if (this.shacl.isNodeShape(shape.subject)) {
                         rootShapes.push(shape.subject)
                     }
                 }
@@ -198,7 +196,7 @@ export class FormGenerator {
             return []
         }
 
-        return this.uniqueNodeShapes(this.shaclShapes.getNodeShapeSubjects())
+        return this.uniqueNodeShapes(this.shacl.getNodeShapeSubjects())
     }
 
     private uniqueNodeShapes(nodes: NodeShapeTerm[]): NodeShapeTerm[] {
@@ -338,7 +336,7 @@ export class FormGenerator {
         }
 
         if (property.class && !property.nodeShape) {
-            property.nodeShape = this.shaclShapes.findNodeShapeByTargetClass(property.class)
+            property.nodeShape = this.shacl.findNodeShapeByTargetClass(property.class)
             if (property.nodeShape) {
                 property.nodeShapes.push(property.nodeShape)
             }
@@ -537,7 +535,7 @@ export class FormGenerator {
     }
 
     private mergeValueNodeShapeConstraints(property: FormPropertyShape, nodeShapeId: Term): void {
-        const nodeShape = this.shaclShapes.getNodeShape(nodeShapeId)
+        const nodeShape = this.shacl.getNodeShape(nodeShapeId)
         if (!nodeShape) {
             return
         }
@@ -560,7 +558,7 @@ export class FormGenerator {
             ...this.composedValueNodeShapeTerms(property).map(shape => termKey(shape)),
         ])
 
-        return this.shaclShapes.findNodeShapesByTargetObjectsOf(property.writablePath)
+        return this.shacl.findNodeShapesByTargetObjectsOf(property.writablePath)
             .filter(shape => !locallyDeclared.has(termKey(shape)))
     }
 
@@ -568,7 +566,7 @@ export class FormGenerator {
         const shapes: Term[] = []
         for (const alternative of property.logicalAlternatives) {
             for (const branch of alternative.shapes) {
-                shapes.push(...this.shaclShapes.findNodeShapesByLogicalBranch(branch))
+                shapes.push(...this.shacl.findNodeShapesByLogicalBranch(branch))
             }
         }
         return shapes.filter(shape => this.hasRenderableNodeShapeContent(shape))
@@ -576,7 +574,7 @@ export class FormGenerator {
 
     private composedValueNodeShapeTerms(property: FormPropertyShape): Term[] {
         return property.nodeShapes.flatMap(nodeShapeId => {
-            const nodeShape = this.shaclShapes.getNodeShape(nodeShapeId)
+            const nodeShape = this.shacl.getNodeShape(nodeShapeId)
             return nodeShape
                 ? this.resolver.resolveEffectiveNodeShape(nodeShape).composedNodeShapes || []
                 : []
@@ -590,7 +588,7 @@ export class FormGenerator {
         }
         visited.add(key)
 
-        const nodeShape = this.shaclShapes.getNodeShape(nodeShapeId)
+        const nodeShape = this.shacl.getNodeShape(nodeShapeId)
         if (!nodeShape) {
             return false
         }
@@ -634,7 +632,7 @@ export class FormGenerator {
             }
         }
 
-        return this.shaclShapes.getLabel(path) || this.fallbackLabel(path)
+        return this.shacl.getLabel(path, this.options.languages) || this.fallbackLabel(path)
     }
 
     private findAlternativePathBranch(path: NamedNode, siblings: ShaclPropertyShape[]): ShaclPropertyShape | undefined {
@@ -650,7 +648,7 @@ export class FormGenerator {
     }
 
     private createTargetObjectsOfAlternativeBranch(path: NamedNode, parent: ShaclPropertyShape): ShaclPropertyShape | undefined {
-        if (!this.shaclShapes.findNodeShapesByTargetObjectsOf(path).length) {
+        if (!this.shacl.findNodeShapesByTargetObjectsOf(path).length) {
             return undefined
         }
 

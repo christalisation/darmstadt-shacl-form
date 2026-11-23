@@ -1,18 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { DataFactory, Parser, Store } from 'n3'
+import { DataFactory, Parser } from 'n3'
 import { RdfReader } from '../src/rdf'
-import { ShaclParser, ShaclPathParser, SH } from '../src/shacl'
+import { ShaclParser, ShaclPathParser, SH, SHACLStore } from '../src/shacl'
 
 const EX = 'http://example.org/'
 
-function storeFromTurtle(turtle: string): Store {
+function storeFromTurtle(turtle: string): SHACLStore {
     const parser = new Parser()
     const prelude = `
         @prefix ex: <${EX}> .
         @prefix sh: <http://www.w3.org/ns/shacl#> .
         @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
     `
-    return new Store(parser.parse(`${prelude}\n${turtle}`))
+    return new SHACLStore(parser.parse(`${prelude}\n${turtle}`))
 }
 
 describe('SHACL semantic layer', () => {

@@ -233,7 +233,7 @@ function createPropertyLogicalOption(option: Term, index: number, parentTemplate
 }
 
 function labelForPropertyLogicalOption(option: Term, index: number, parentTemplate: ShaclPropertyTemplate, config: Config): string {
-    const explicitLabel = config.shaclShapes.getLabel(option)
+    const explicitLabel = config.store.getLabel(option, config.languages)
     if (explicitLabel) {
         return explicitLabel
     }

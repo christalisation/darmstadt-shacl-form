@@ -78,7 +78,7 @@ describe('open defects (characterisation)', () => {
                 ex:OuterShape a sh:NodeShape ; sh:targetClass ex:T ; sh:and ( ex:InnerShape ) .
                 ex:HolderShape a sh:NodeShape ; sh:property [ sh:path ex:t ; sh:class ex:T ] .`
             const form = await render({ 'data-shapes': shapes, 'data-shape-subject': `${EX}HolderShape` })
-            expect(form.config.shaclShapes.findNodeShapeByTargetClass(namedNode(`${EX}T`))?.value).toBe(`${EX}OuterShape`)
+            expect(form.config.store.findNodeShapeByTargetClass(namedNode(`${EX}T`))?.value).toBe(`${EX}OuterShape`)
         })
 
         it('does not replace the declared shape by an unrelated shape with the same target class (RML parentTriplesMap)', async () => {

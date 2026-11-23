@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { DataFactory, Parser, Store } from 'n3'
+import { DataFactory, Parser } from 'n3'
 import { Validator } from 'shacl-engine'
 import { RdfReader } from '../src/rdf'
-import { ShaclParser, ShaclShapeRegistry, ShaclShapeResolver } from '../src/shacl'
+import { ShaclParser, ShaclShapeResolver, SHACLStore } from '../src/shacl'
 import { FormGenerator } from '../src/form/FormGenerator'
 import { ShaclPropertyTemplate } from '../src/dom-form/property-template'
 import { Config } from '../src/config'
@@ -19,14 +19,13 @@ function storeFromTurtle(turtle: string): Store {
         @prefix sh: <${SH}> .
         @prefix xsd: <${XSD}> .
     `
-    return new Store(parser.parse(`${prelude}\n${turtle}`))
+    return new SHACLStore(parser.parse(`${prelude}\n${turtle}`))
 }
 
-function shapeLayers(turtle: string): { store: Store, shaclShapes: ShaclShapeRegistry, formShapes: FormGenerator } {
+function shapeLayers(turtle: string): { store: SHACLStore, shaclShapes: SHACLStore, formShapes: FormGenerator } {
     const store = storeFromTurtle(turtle)
-    const shaclShapes = new ShaclShapeRegistry(store, ['en'])
-    const formShapes = new FormGenerator(shaclShapes, { languages: ['en'], prefixes: { ex: EX }, store })
-    return { store, shaclShapes, formShapes }
+    const formShapes = new FormGenerator(store, { languages: ['en'], prefixes: { ex: EX } })
+    return { store, shaclShapes: store, formShapes }
 }
 
 async function validate(shapes: Store, data: Store): Promise<any> {

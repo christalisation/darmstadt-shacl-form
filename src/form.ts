@@ -451,7 +451,7 @@ export class ShaclForm extends HTMLElement {
                 label: prefixedName(node.value, this.config.prefixes),
                 exists: Boolean(engine.get(node as ResourceId)) || engine.store.countQuads(node, null, null, null) > 0,
             })),
-            label: this.config.shaclShapes.getLabel(slot.shaclSubject) || removePrefixes(slot.shaclSubject.value, this.config.prefixes),
+            label: this.config.store.getLabel(slot.shaclSubject, this.config.languages) || removePrefixes(slot.shaclSubject.value, this.config.prefixes),
             draftInProgress: slot.hasSerializableValue(),
             instances: engine.list({ root: true, shape: slot.shaclSubject }).map(resource => ({
                 id: resource.id.value,
