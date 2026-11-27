@@ -37,8 +37,6 @@
         "./node-collection.ts": "./src/dom-form/node-registry.ts",
         "./property.ts": "./src/dom-form/property.ts",
         "./property-template.ts": "./src/dom-form/property-template.ts",
-        "./shacl-path.ts": "./src/shacl/path.ts",
-        "./shacl-spec.ts": "./src/shacl/shape-validator.ts",
         "./ui-messages.ts": "./src/dom-form/ui-messages.ts",
         "./runtime/constraints.ts": "./src/dom-form/constraints.ts",
         "./runtime/group.ts": "./src/dom-form/group.ts",

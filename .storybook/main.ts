@@ -2,8 +2,7 @@ import type { StorybookConfig } from '@storybook/web-components-vite';
 
 const config: StorybookConfig = {
   "stories": [
-    "../evaluation/stories/**/*.mdx", //TODO: déplacer les stories dans storybook/evaluation
-    "../evaluation/stories/**/*.stories.@(js|jsx|mjs|ts|tsx)"
+    "../evaluation/stories/**/*.stories.@(js|jsx|mjs|ts|tsx)" //TODO: déplacer les stories dans storybook/evaluation
   ],
   "addons": [
     "@storybook/addon-docs",
