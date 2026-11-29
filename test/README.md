@@ -3,6 +3,8 @@
 This directory intentionally stays small. Tests are grouped by layer or by
 observable browser workflow rather than by source file under test.
 
+For what each feature's tests assert, and what no test covers, see [`TEST_COVERAGE.md`](TEST_COVERAGE.md).
+
 ## Test Files
 
 | File | Classification | Purpose |
