@@ -1,4 +1,4 @@
-import { ShaclPropertyTemplate } from '../dom-form/property-template'
+import { ShaclPropertyTemplate } from '../form-dom/property-template'
 import { Term } from '@rdfjs/types'
 import { Button, TextField, Checkbox } from 'mdui'
 import { Theme } from '../theme'

@@ -71,9 +71,9 @@ Important source directories:
   RDF lists, the parsed shape records, effective-shape composition and
   SHACL-SHACL validation of the shapes graph), the record types and the
   namespaces.
-- [`src/form/`](src/form/) - `FormGenerator`: form-oriented projection of SHACL
+- [`src/form-model/`](src/form-model/) - `FormGenerator`: form-oriented projection of SHACL
   semantics, root-selection policy and branch matching (no DOM).
-- [`src/dom-form/`](src/dom-form/) - current DOM-backed authoring/rendering
+- [`src/form-dom/`](src/form-dom/) - current DOM-backed authoring/rendering
   implementation.
 - [`src/themes/`](src/themes/) and [`src/plugins/`](src/plugins/) - presentation
   themes and editor plugins inherited/adapted from the upstream project.

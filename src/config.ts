@@ -5,7 +5,7 @@ import { Loader } from './loader'
 import { Theme } from './theme'
 import { isURL } from './util'
 import { SHACLStore } from './shacl/SHACLStore'
-import { FormGenerator } from './form/FormGenerator'
+import { FormGenerator } from './form-model/FormGenerator'
 import { RDFAuthoring, UnionQuadSource } from './rdf'
 
 export class ElementAttributes {

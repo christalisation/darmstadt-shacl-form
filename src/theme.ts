@@ -2,7 +2,7 @@ import { BlankNode, Literal, NamedNode } from 'n3'
 import { Term } from '@rdfjs/types'
 import { PREFIX_XSD, PREFIX_RDF } from './shacl/namespace'
 import { createInputListEntries, findInstancesOf, findLabel, isURL } from './util'
-import { ShaclPropertyTemplate } from './dom-form/property-template'
+import { ShaclPropertyTemplate } from './form-dom/property-template'
 import css from './styles.css?raw'
 
 export type Editor = HTMLElement & {

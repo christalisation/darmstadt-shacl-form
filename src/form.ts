@@ -1,5 +1,5 @@
-import { ShaclNode } from './dom-form/node'
-import { NodeRegistry } from './dom-form/node-registry'
+import { ShaclNode } from './form-dom/node'
+import { NodeRegistry } from './form-dom/node-registry'
 import { Config } from './config'
 import { ClassInstanceProvider, Plugin, listPlugins, registerPlugin } from './plugin'
 import { Store, DataFactory, Quad, NamedNode } from 'n3'

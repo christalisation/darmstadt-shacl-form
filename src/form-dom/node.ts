@@ -11,7 +11,7 @@ import { localName, prefixedName } from '../util'
 import { pathToString } from '../shacl'
 import { termKey } from '../rdf'
 import { NodeRegistry } from './node-registry'
-import { FormNodeShape, FormPropertyShape } from '../form/model'
+import { FormNodeShape, FormPropertyShape } from '../form-model/model'
 
 /**
  * DOM custom element for a rendered NodeShape instance.

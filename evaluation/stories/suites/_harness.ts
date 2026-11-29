@@ -147,7 +147,7 @@ export function deepEditableInputs(root: ParentNode): Array<HTMLInputElement | H
 
 /** Sets the root node's IRI through its IRI editor (requires data-show-node-ids).
  *  The value is set and the "change" event dispatched directly, which is what the editor
- *  listens to (src/dom-form/node.ts); userEvent.clear() cannot focus this input in the test browser. */
+ *  listens to (src/form-dom/node.ts); userEvent.clear() cannot focus this input in the test browser. */
 export async function authorRootIri(root: HTMLElement, iri: string): Promise<void> {
     const input = root.querySelector('input.node-id-editor') as HTMLInputElement | null
     if (!input) {

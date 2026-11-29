@@ -1,7 +1,7 @@
 import { Plugin, PluginOptions } from '../plugin'
 import { Term } from '@rdfjs/types'
 
-import { ShaclPropertyTemplate } from '../dom-form/property-template'
+import { ShaclPropertyTemplate } from '../form-dom/property-template'
 import { InputListEntry } from '../theme'
 
 export class FixedListPlugin extends Plugin {

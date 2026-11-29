@@ -4,7 +4,7 @@ import { ShaclProperty, createPropertyInstance } from "./property"
 import { Config } from '../config'
 import type { ShaclPropertyTemplate } from './property-template'
 import { UNAVAILABLE_ALTERNATIVE_BRANCH_MESSAGE } from './ui-messages'
-import { hasFormValueConstraints } from '../form/model'
+import { hasFormValueConstraints } from '../form-model/model'
 
 type LogicalNodeOption =
     | { kind: 'nodeShape'; label: string; shape: Term }

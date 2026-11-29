@@ -3,8 +3,8 @@ import { PREFIX_FOAF, PREFIX_RDFS, PREFIX_SHACL, PREFIX_SKOS, REFERENCE_GRAPH, R
 import { Term } from '@rdfjs/types'
 import { QuadSource } from './rdf'
 import { InputListEntry } from './theme'
-import { ShaclPropertyTemplate } from './dom-form/property-template'
-import { ShaclNode } from './dom-form/node'
+import { ShaclPropertyTemplate } from './form-dom/property-template'
+import { ShaclNode } from './form-dom/node'
 
 export { extractLists } from './shacl/SHACLStore'
 

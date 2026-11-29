@@ -4,7 +4,7 @@ import { Config } from '../config'
 import { removePrefixes } from '../util'
 import { ShaclNode } from './node'
 import { ShaclPath } from '../shacl'
-import { FormPropertyShape, FormValueConstraints, hasFormValueConstraints } from '../form/model'
+import { FormPropertyShape, FormValueConstraints, hasFormValueConstraints } from '../form-model/model'
 
 /**
  * DOM-form rendering adapter for a FormPropertyShape.

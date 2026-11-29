@@ -1,5 +1,5 @@
 import { Plugin, PluginOptions } from '../plugin'
-import { ShaclPropertyTemplate } from '../dom-form/property-template'
+import { ShaclPropertyTemplate } from '../form-dom/property-template'
 
 export class FileUploadPlugin extends Plugin {   
   	onChange: (event: Event) => void

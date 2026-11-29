@@ -12,7 +12,7 @@ import { PREFIX_SHACL, RDF_PREDICATE_TYPE } from '../shacl/namespace'
 import { termKey } from '../rdf'
 import type { ResourceRecord } from '../rdf'
 import { RokitButton, RokitCollapsible, RokitSelect } from '@ro-kit/ui-widgets'
-import { FormPropertyShape } from '../form/model'
+import { FormPropertyShape } from '../form-model/model'
 import { UNAVAILABLE_ALTERNATIVE_BRANCH_MESSAGE } from './ui-messages'
 
 type AlternativePathAddAction =

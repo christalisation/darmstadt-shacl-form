@@ -1,5 +1,5 @@
 import { Term } from '@rdfjs/types'
-import { ShaclPropertyTemplate } from "../dom-form/property-template"
+import { ShaclPropertyTemplate } from "../form-dom/property-template"
 import { Editor, InputListEntry, Theme } from "../theme"
 import { PREFIX_SHACL, PREFIX_XSD } from '../shacl/namespace'
 import { Literal, NamedNode } from 'n3'

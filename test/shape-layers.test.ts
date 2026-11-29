@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DataFactory, Parser, Term } from 'n3'
 import { DATA_GRAPH, DCTERMS_PREDICATE_CONFORMS_TO, RDF_PREDICATE_TYPE } from '../src/shacl/namespace'
-import { FormGenerator } from '../src/form/FormGenerator'
+import { FormGenerator } from '../src/form-model/FormGenerator'
 import { getAlternativePredicatePaths, pathToString, ShaclPath, SHACLStore } from '../src/shacl'
 
 const EX = 'http://example.org/'
