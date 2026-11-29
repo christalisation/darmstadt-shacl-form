@@ -37,8 +37,8 @@ Statuses:
 | `sh:lessThanOrEquals` | Yes | No | No | Delegated | Parsed but not projected or authored as linked value constraints. |
 | `sh:not` | Yes | No | No | Delegated | Kept semantic; not a deterministic form-generation structure. |
 | `sh:and` | Yes | Yes | Partial | Delegated | Effective structural properties are resolved before Form Shape compilation. |
-| `sh:or` | Yes | Yes | Partial | Delegated | Preserved as FormLogicalAlternative and used by logical-choice rendering; branch matching for existing data still has a legacy runtime fallback. |
-| `sh:xone` | Yes | Yes | Partial | Delegated | Preserved as FormLogicalAlternative and used by logical-choice rendering; branch matching for existing data still has a legacy runtime fallback. |
+| `sh:or` | Yes | Yes | Partial | Delegated | Preserved as FormLogicalAlternative. Node level: one checkbox per branch, several branches may be enabled, loaded data enables every branch it has values for (DD-002). Property level: a single choice per value (scope limitation). |
+| `sh:xone` | Yes | Yes | Partial | Delegated | Preserved as FormLogicalAlternative and authored as a single choice (select), at node and property level; branch matching for existing data picks the first matching branch. |
 | `sh:qualifiedValueShape` | Yes | Partial | Partial | Delegated | Shape and min/max counts are projected onto property metadata; full qualified authoring semantics are not modeled. |
 | `sh:qualifiedMinCount` | Yes | Partial | Partial | Delegated | Projected only together with `sh:qualifiedValueShape`. |
 | `sh:qualifiedMaxCount` | Yes | Partial | Partial | Delegated | Projected only together with `sh:qualifiedValueShape`. |
