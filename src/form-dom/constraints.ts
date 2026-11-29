@@ -1,3 +1,4 @@
+import type { BlankNode, NamedNode } from 'n3'
 import { Term } from '@rdfjs/types'
 import { ShaclNode } from "./node"
 import { ShaclProperty, createPropertyInstance } from "./property"
@@ -178,6 +179,90 @@ export function createShaclOrConstraint(options: Term[], context: ShaclNode | Sh
         updateContent()
     })
 
+    return wrapper
+}
+
+/**
+ * Node-level sh:or: one checkbox per branch, any number of branches may be enabled
+ * (SHACL accepts a node that satisfies several). Enabling a branch shows its
+ * properties; disabling it removes them and what was typed in them. With nothing
+ * enabled nothing is exported; whether the node then conforms depends on the
+ * branches (a branch with only optional properties is satisfied by an empty node).
+ *
+ * `checked` are the branches to enable at once, with the loaded values of
+ * `valueSubject` bound into them (the caller finds them with
+ * FormGenerator.matchNodeLogicalBranches). Branches enabled by the user start empty.
+ * Two enabled branches that share a property path each get an editor for it:
+ * same-path property shapes are not merged (decision D6).
+ *
+ * The checkboxes are plain HTML, not widgets of the theme (like the selector of
+ * createShaclOrConstraint, used for sh:xone), and carry no `editor` class: they
+ * are not values. Each enabled branch has its own `.shacl-or-content` container,
+ * a child of the wrapper, which is where ShaclNode.toRDF looks for properties.
+ * Returns undefined when a branch has nothing to author (every branch needs a
+ * checkbox that shows something).
+ */
+export function createShaclOrCheckboxConstraint(options: Term[], context: ShaclNode, config: Config, valueSubject?: NamedNode | BlankNode, checked: Term[] = []): HTMLElement | undefined {
+    const branches = options.map(option => createNodeLogicalOption(option, config))
+    if (!branches.length || branches.some(branch => branch === undefined)) {
+        // a branch has nothing to author: no checkboxes, the caller keeps the older behaviour
+        return undefined
+    }
+
+    const wrapper = document.createElement('div')
+    wrapper.classList.add('shacl-or-constraint', 'w-100', 'd-flex', 'flex-column')
+    wrapper.style.gap = '0.5rem'
+    wrapper.style.marginBottom = '1rem'
+
+    const fieldset = document.createElement('fieldset')
+    const legend = document.createElement('legend')
+    legend.innerText = 'Alternatives (one or more)'
+    fieldset.appendChild(legend)
+    wrapper.appendChild(fieldset)
+
+    // the content container of each enabled branch, by branch index
+    const contents: (HTMLElement | undefined)[] = branches.map(() => undefined)
+
+    const enable = (index: number, bindLoadedValues: boolean) => {
+        const branch = branches[index]!
+        const properties = branch.kind === 'nodeShape'
+            ? config.formGenerator.getNodeShape(branch.shape)?.properties || []
+            : [config.formGenerator.getPropertyShape(branch.property)].filter(property => property !== undefined)
+        const content = document.createElement('div')
+        content.classList.add('shacl-or-content', 'w-100', 'd-flex', 'flex-column')
+        content.style.gap = '10px'
+        for (const formProperty of properties) {
+            const prop = new ShaclProperty(formProperty, context, config, bindLoadedValues ? valueSubject : undefined)
+            prop.style.display = 'block'
+            prop.classList.add('w-100')
+            content.appendChild(prop)
+        }
+        // keep the order of the branches
+        const next = contents.slice(index + 1).find(existing => existing !== undefined)
+        wrapper.insertBefore(content, next || null)
+        contents[index] = content
+    }
+
+    const disable = (index: number) => {
+        contents[index]?.remove()
+        contents[index] = undefined
+    }
+
+    branches.forEach((branch, index) => {
+        const label = document.createElement('label')
+        label.style.display = 'block'
+        const box = document.createElement('input')
+        box.type = 'checkbox'
+        box.disabled = !config.editMode
+        // a change reaches the form (revalidation) after the content below was updated
+        box.addEventListener('change', () => box.checked ? enable(index, false) : disable(index))
+        label.append(box, ` ${branch!.label}`)
+        fieldset.appendChild(label)
+        if (checked.some(term => term.equals(options[index]))) {
+            box.checked = true
+            enable(index, true)
+        }
+    })
     return wrapper
 }
 

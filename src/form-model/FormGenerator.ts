@@ -242,6 +242,22 @@ export class FormGenerator {
         return []
     }
 
+    /**
+     * Every branch of a node-level sh:or that an existing node has data for: the
+     * node may belong to several. Same test as matchNodeLogicalOption ("has a value
+     * on one of the branch's properties"), so a half-filled branch is included and a
+     * branch with nothing to author is not. A branch that is a property shape counts
+     * through its own path. This is a heuristic for what to show, not a check of
+     * which branches the node satisfies.
+     */
+    matchNodeLogicalBranches(options: Term[], value: Term, data: QuadSource): Term[] {
+        return options.filter(option => {
+            const nodeShape = this.getNodeShape(option)
+            const properties = nodeShape?.properties.length ? nodeShape.properties : [this.getPropertyShape(option)].filter(property => property?.path) as FormPropertyShape[]
+            return properties.some(property => this.hasDataOn(property, value, data))
+        })
+    }
+
     /** What a branch asks of its value, read from the compiled node shape or property shape of the branch. */
     private branchConditions(option: Term): { datatype?: NamedNode, class?: NamedNode, nodeKind?: NamedNode, nodeShapes: Term[] } {
         const nodeShape = this.getNodeShape(option)

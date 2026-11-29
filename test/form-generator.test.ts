@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DataFactory, Parser } from 'n3'
+import { DataFactory, Parser, Store } from 'n3'
 import { readFileSync } from 'node:fs'
 import { Validator } from 'shacl-engine'
 import { SHACLStore } from '../src/shacl'
@@ -734,5 +734,47 @@ describe('documentation metadata and target nodes', () => {
         const shape = compilerFor(store).compile(`${EX}PersonShape`)
         expect(shape.targetNodes.map(term => term.value).sort()).toEqual([`${EX}alice`, `${EX}bob`])
         expect(shape.targetClasses.map(term => term.value)).toEqual([`${EX}Person`])
+    })
+})
+
+describe('FormGenerator.matchNodeLogicalBranches (branches of a node-level sh:or an existing node has data for)', () => {
+    const shapes = `
+        ex:S a sh:NodeShape ;
+            sh:or ( [ sh:property [ sh:path ex:a ; sh:datatype xsd:string ] ]
+                    [ sh:property [ sh:path ex:b ; sh:datatype xsd:string ] ; sh:property [ sh:path ex:c ; sh:datatype xsd:string ] ]
+                    [ sh:nodeKind sh:IRI ]
+                    ex:D ) .
+        ex:D sh:path ex:d ; sh:datatype xsd:string .`
+
+    function branchesAndGenerator() {
+        const store = storeFromTurtle(shapes)
+        const generator = new FormGenerator(store, { languages: ['en', ''], prefixes: { ex: EX } })
+        const branches = generator.getNodeShape(DataFactory.namedNode(`${EX}S`))!.logicalAlternatives[0].shapes
+        const data = (turtle: string) => new Store(new Parser().parse(`@prefix ex: <${EX}> .\n${turtle}`))
+        return { generator, branches, data }
+    }
+
+    const x = DataFactory.namedNode(`${EX}x`)
+
+    it('returns every branch with a value on one of its properties', () => {
+        const { generator, branches, data } = branchesAndGenerator()
+        const found = generator.matchNodeLogicalBranches(branches, x, data('ex:x ex:a "1" ; ex:b "2" .'))
+        expect(found).toEqual([branches[0], branches[1]])
+    })
+
+    it('includes a half-filled branch', () => {
+        const { generator, branches, data } = branchesAndGenerator()
+        expect(generator.matchNodeLogicalBranches(branches, x, data('ex:x ex:c "only c" .'))).toEqual([branches[1]])
+    })
+
+    it('counts a branch that is a property shape through its own path', () => {
+        const { generator, branches, data } = branchesAndGenerator()
+        expect(generator.matchNodeLogicalBranches(branches, x, data('ex:x ex:d "d" .'))).toEqual([branches[3]])
+    })
+
+    it('never returns a branch that has nothing to author, and returns nothing without data', () => {
+        const { generator, branches, data } = branchesAndGenerator()
+        expect(generator.matchNodeLogicalBranches(branches, x, data('ex:x ex:other "z" .'))).toEqual([])
+        expect(generator.matchNodeLogicalBranches(branches, DataFactory.namedNode(`${EX}nobody`), data('ex:x ex:a "1" .'))).toEqual([])
     })
 })

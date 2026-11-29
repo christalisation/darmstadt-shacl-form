@@ -5,7 +5,7 @@ import { Term } from '@rdfjs/types'
 import { PREFIX_SHACL, RDF_PREDICATE_TYPE } from '../shacl/namespace'
 import { ShaclProperty } from './property'
 import { createShaclGroup } from './group'
-import { createShaclOrConstraint } from './constraints'
+import { createShaclOrCheckboxConstraint, createShaclOrConstraint } from './constraints'
 import { Config } from '../config'
 import { localName, prefixedName } from '../util'
 import { pathToString } from '../shacl'
@@ -105,7 +105,7 @@ export class ShaclNode extends HTMLElement {
                     this.addPropertyInstance(propertyShape, valueSubject)
                 }
                 for (const alternative of formShape.logicalAlternatives) {
-                    this.tryResolveOptions(alternative.shapes, valueSubject)
+                    this.tryResolveOptions(alternative.shapes, valueSubject, alternative.kind)
                 }
             } else {
                 console.warn(`shape ${shaclSubject.value} could not be compiled into a form; nothing is rendered for it`)
@@ -279,7 +279,21 @@ export class ShaclNode extends HTMLElement {
         }
     }
 
-    tryResolveOptions(options: Term[], valueSubject: NamedNode | BlankNode | undefined) {
+    /**
+     * sh:xone: a single choice (a select), or the one branch the existing data belongs to.
+     * sh:or: one checkbox per branch; the branches the existing data has values for are
+     * enabled. A branch with nothing to author keeps the older behaviour (no selector,
+     * the first branch with data is shown).
+     */
+    tryResolveOptions(options: Term[], valueSubject: NamedNode | BlankNode | undefined, kind: 'or' | 'xone' = 'xone') {
+        if (kind === 'or' && this.hasRenderableConstraintOptions(options)) {
+            const checked = valueSubject ? this.config.formGenerator.matchNodeLogicalBranches(options, valueSubject, this.config.lookup) : []
+            const checkboxes = createShaclOrCheckboxConstraint(options, this, this.config, valueSubject, checked)
+            if (checkboxes) {
+                this.appendChild(checkboxes)
+                return
+            }
+        }
         if (valueSubject) {
             // Existing RDF data can determine an already-authored logical branch.
             const resolvedProperties = this.config.formGenerator.matchNodeLogicalOption(options, valueSubject, this.config.lookup)

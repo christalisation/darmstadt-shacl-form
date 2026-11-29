@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
-import { Parser, Store } from 'n3'
+import { DataFactory, Parser, Store } from 'n3'
 import { defineShaclForm, restoreDom, waitUntilLoaded } from './support/dom-form'
 import { isomorphic } from 'rdf-isomorphic'
 
@@ -116,6 +116,92 @@ describe('branch of a node-level sh:or chosen from loaded data', () => {
         expect(paths).toContain(`${EX}width`)
         expect(paths).not.toContain(`${EX}area`)
         expectRoundTrip(form, values)
+    })
+})
+
+describe('branches of a node-level sh:or pre-checked from loaded data', () => {
+    beforeAll(defineShaclForm)
+    afterAll(restoreDom)
+    afterEach(() => { document.body.replaceChildren() })
+
+    const rectangle = `
+        ex:Rect a sh:NodeShape ; sh:targetClass ex:Rect ;
+            sh:or ( [ sh:property [ sh:path ex:area ; sh:datatype xsd:integer ; sh:minCount 1 ] ]
+                    [ sh:property [ sh:path ex:height ; sh:datatype xsd:integer ; sh:minCount 1 ] ;
+                      sh:property [ sh:path ex:width ; sh:datatype xsd:integer ; sh:minCount 1 ] ] ) .`
+
+    const boxes = (form: TestForm) => [...form.shadowRoot!.querySelectorAll<HTMLInputElement>('.shacl-or-constraint input[type=checkbox]')]
+    const paths = (form: TestForm) => [...form.shadowRoot!.querySelectorAll<HTMLElement>('.property-instance')].map(elem => elem.dataset.path)
+
+    it('checks every branch the node has data for, and round-trips the data', async () => {
+        const values = `ex:r a ex:Rect ; ex:area 6 ; ex:height 2 ; ex:width 3 .`
+        const form = await renderLoaded(rectangle, values, `${EX}r`)
+
+        expect(boxes(form).map(box => box.checked)).toEqual([true, true])
+        expect(paths(form).sort()).toEqual([`${EX}area`, `${EX}height`, `${EX}width`])
+        expectRoundTrip(form, values)
+    })
+
+    it('checks only the branch with data and leaves the other one available', async () => {
+        const values = `ex:r a ex:Rect ; ex:area 6 .`
+        const form = await renderLoaded(rectangle, values, `${EX}r`)
+
+        expect(boxes(form).map(box => box.checked)).toEqual([true, false])
+        expect(paths(form)).toEqual([`${EX}area`])
+        expectRoundTrip(form, values)
+    })
+
+    it('pre-checks a half-filled branch (the test is "has data", not "is satisfied")', async () => {
+        const values = `ex:r a ex:Rect ; ex:height 2 .`
+        const form = await renderLoaded(rectangle, values, `${EX}r`)
+
+        // the branch is not satisfied (width is required) but it is shown, with its empty required field
+        expect(boxes(form).map(box => box.checked)).toEqual([false, true])
+        expect(paths(form).sort()).toEqual([`${EX}height`, `${EX}width`])
+        expectRoundTrip(form, values)
+    })
+
+    it('shows no checkbox when a branch has no property to author, and keeps the matching branch as before', async () => {
+        const shapes = `
+            ex:Rect a sh:NodeShape ; sh:targetClass ex:Rect ;
+                sh:or ( [ sh:property [ sh:path ex:area ; sh:datatype xsd:integer ] ]
+                        [ sh:nodeKind sh:BlankNodeOrIRI ] ) .`
+        const values = `ex:r a ex:Rect ; ex:area 6 .`
+        const form = await renderLoaded(shapes, values, `${EX}r`)
+
+        expect(boxes(form)).toHaveLength(0)
+        expect(paths(form)).toEqual([`${EX}area`])
+        expectRoundTrip(form, values)
+    })
+
+    describe('two branches sharing a property path (same-path shapes are not merged)', () => {
+        const shared = `
+            ex:Rect a sh:NodeShape ; sh:targetClass ex:Rect ;
+                sh:or ( [ sh:property [ sh:path ex:size ; sh:datatype xsd:integer ] ; sh:property [ sh:path ex:a ; sh:datatype xsd:integer ] ]
+                        [ sh:property [ sh:path ex:size ; sh:datatype xsd:integer ] ; sh:property [ sh:path ex:b ; sh:datatype xsd:integer ] ] ) .`
+        const values = `ex:r a ex:Rect ; ex:size 5 ; ex:a 1 ; ex:b 2 .`
+
+        const sizeEditors = (form: TestForm) => [...form.shadowRoot!.querySelectorAll<HTMLElement>('.shacl-or-content')]
+            .map(content => content.querySelector<HTMLElement & { value: string }>(".property-instance[data-path='http://example.org/size'] .editor")!)
+
+        it('binds the loaded value in both editors and exports it once while neither is edited', async () => {
+            const form = await renderLoaded(shared, values, `${EX}r`)
+
+            expect(sizeEditors(form)).toHaveLength(2)
+            expect(sizeEditors(form).map(editor => editor.value)).toEqual(['5', '5'])
+            expectRoundTrip(form, values)
+        })
+
+        it('exports both the old and the new value when only one of the two editors is edited', async () => {
+            const form = await renderLoaded(shared, values, `${EX}r`)
+            const [first] = sizeEditors(form)
+            first.value = '7'
+            first.dispatchEvent(new Event('change', { bubbles: true }))
+
+            const sizes = form.toRDF().getQuads(null, DataFactory.namedNode(`${EX}size`), null, null).map(quad => quad.object.value).sort()
+            // current behaviour, documented as a limitation (DD-002, L7): diverging values do not collapse
+            expect(sizes).toEqual(['5', '7'])
+        })
     })
 })
 
