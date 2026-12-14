@@ -163,6 +163,9 @@ export class ShaclForm extends HTMLElement {
                                             this.focusFirstInvalidElement()
                                         }
                                     })
+                                    } else {
+                                    // Correction that came after the fork: shows validation errors
+                                    this.validate().then(() => this.focusFirstInvalidElement())
                                 }
                             })
                             this.form.appendChild(button)
